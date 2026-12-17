@@ -1,0 +1,19 @@
+{
+  "name": "東京跨年手札｜12/31–1/9",
+  "short_name": "東京跨年",
+  "description": "東京跨年行程、互動街道地圖、待辦採買清單、現場記帳與刷卡攻略（與 Google 試算表雙向即時同步）",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F6F3EC",
+  "theme_color": "#F6F3EC",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
