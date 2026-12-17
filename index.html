@@ -211,9 +211,17 @@
     const API_URL_KEY = 'tokyo_nye_api_url_v1';
     const CACHE_KEY = 'tokyo_nye_live_cache_v1';
 
-    // Register Service Worker for PWA offline shell
+    // Register Service Worker for PWA offline shell + seamless update reload
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swReloading) return;
+        swReloading = true;
+        location.reload();
+      });
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').then((reg) => reg.update().catch(() => {})).catch(() => {});
+      });
     }
 
     // Read ?api=... if passed in URL
@@ -595,26 +603,67 @@
       setTimeout(() => { if (leafletMap) leafletMap.invalidateSize(); }, 120);
     }
 
-    function updateMapFooter(pin) {
-      const box = document.getElementById('map-selected-bar');
-      if (!box || !pin) return;
-      box.innerHTML = `
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full shrink-0" style="background:${pin.color || '#C24B38'}"></span>
-            <p class="text-xs font-semibold text-[#1F1E1C] truncate">${esc(pin.title)}</p>
+    function renderMapFooterInner(pin, emptyText = '點擊地圖標記或下方卡片查看完整資訊與導航') {
+      if (!pin) {
+        return `<p class="text-xs text-[#6B655B] py-1">${esc(emptyText)}</p>`;
+      }
+      const metaText = pin.meta || '';
+      const detailText = pin.detail || pin.sub || '';
+      return `
+        <div class="w-full space-y-1.5">
+          <div class="flex items-start justify-between gap-2.5">
+            <div class="flex items-start gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style="background:${pin.color || '#C24B38'}"></span>
+              <div class="min-w-0">
+                <p class="text-[13px] font-semibold text-[#1F1E1C] leading-snug break-words">${esc(pin.title)}</p>
+                ${metaText ? `<p class="text-[11px] font-medium text-[#2E4A62] mt-0.5 break-words">${esc(metaText)}</p>` : ''}
+              </div>
+            </div>
+            ${pin.mapUrl ? `<a href="${esc(pin.mapUrl)}" target="_blank" rel="noopener" class="shrink-0 inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-[#2E4A62] text-white no-underline">導航 ↗</a>` : ''}
           </div>
-          <p class="text-[11px] text-[#6B655B] truncate mt-0.5">${esc(pin.sub || '點擊右側開啟 Google Maps 導航')}</p>
+          ${detailText ? `<p class="text-xs text-[#4A463F] leading-relaxed break-words pl-4">${esc(detailText)}</p>` : ''}
         </div>
-        ${pin.mapUrl ? `<a href="${esc(pin.mapUrl)}" target="_blank" rel="noopener" class="shrink-0 inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-[#2E4A62] text-white no-underline">導航 ↗</a>` : ''}
       `;
     }
 
-    function focusPinOnMap(lat, lng, pinObj) {
+    function updateMapFooter(pin) {
+      const box = document.getElementById('map-selected-bar');
+      if (!box || !pin) return;
+      box.innerHTML = renderMapFooterInner(pin);
+    }
+
+    function focusPinOnMap(lat, lng, pinObj, mapElId = 'itin-map') {
+      state.selectedPinId = pinObj ? pinObj.id : null;
       if (leafletMap && lat && lng) {
-        leafletMap.flyTo([lat, lng], Math.max(leafletMap.getZoom(), 15), { duration: 0.45 });
+        leafletMap.flyTo([lat, lng], Math.max(leafletMap.getZoom(), 16), { duration: 0.45 });
       }
       if (pinObj) updateMapFooter(pinObj);
+      const mapWrap = document.getElementById(mapElId);
+      if (mapWrap) {
+        const rect = mapWrap.getBoundingClientRect();
+        if (rect.top < 64 || rect.bottom > window.innerHeight - 80) {
+          mapWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    }
+
+    function focusExploreItem(pinId) {
+      const pin = (window._curExplorePins || []).find(p => p.id === pinId);
+      if (!pin) return;
+      state.selectedPinId = pin.id;
+      // Highlight selected card cleanly without tearing down Leaflet
+      document.querySelectorAll('[data-explore-pin]').forEach(el => {
+        const isSel = el.dataset.explorePin === pinId;
+        el.classList.toggle('ring-2', isSel);
+        el.classList.toggle('ring-[#2E4A62]/40', isSel);
+        el.classList.toggle('border-[#2E4A62]', isSel);
+      });
+      if (state.exploreView !== 'map') {
+        state.exploreView = 'map';
+        render();
+        return;
+      }
+      focusPinOnMap(pin.lat, pin.lng, pin, 'explore-map');
     }
 
     function locateMeLive() {
@@ -643,14 +692,14 @@
       activeItems.forEach((x) => {
         if (x.title.includes('TR866') || (x.place && x.place.includes('TPE') && x.place.includes('NRT'))) {
           flightArcs.push({ label: 'TR866 TPE → NRT', from: { lat: 25.0797, lng: 121.2342 }, to: { lat: 35.7720, lng: 140.3929 } });
-          dayPins.push({ id: `itin_${x.row}_tpe`, lat: 25.0797, lng: 121.2342, title: '去程起飛｜桃園機場 TPE', sub: `${x.time}｜${x.title}`, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taoyuan+International+Airport', color: '#2E4A62', badge: '✈' });
-          dayPins.push({ id: `itin_${x.row}`, lat: 35.7720, lng: 140.3929, title: '去程抵達｜成田機場 NRT', sub: `${x.time}｜${x.title}`, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Narita+International+Airport', color: '#C24B38', badge: '1' });
+          dayPins.push({ id: `itin_${x.row}_tpe`, lat: 25.0797, lng: 121.2342, title: '去程起飛｜桃園機場 TPE', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taoyuan+International+Airport', color: '#2E4A62', badge: '✈' });
+          dayPins.push({ id: `itin_${x.row}`, lat: 35.7720, lng: 140.3929, title: '去程抵達｜成田機場 NRT', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Narita+International+Airport', color: '#C24B38', badge: '1' });
         } else if (x.title.includes('BR189') || (x.place && x.place.includes('HND') && x.place.includes('TSA'))) {
           flightArcs.push({ label: 'BR189 HND → TSA', from: { lat: 35.5494, lng: 139.7798 }, to: { lat: 25.0697, lng: 121.5525 } });
-          dayPins.push({ id: `itin_${x.row}`, lat: 35.5494, lng: 139.7798, title: '回程起飛｜羽田機場 HND T3', sub: `${x.time}｜${x.title}`, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Haneda+Airport+Terminal+3', color: '#C24B38', badge: '1' });
-          dayPins.push({ id: `itin_${x.row}_tsa`, lat: 25.0697, lng: 121.5525, title: '回程抵達｜台北松山 TSA', sub: `${x.time}｜${x.title}`, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taipei+Songshan+Airport', color: '#2E4A62', badge: '✈' });
+          dayPins.push({ id: `itin_${x.row}`, lat: 35.5494, lng: 139.7798, title: '回程起飛｜羽田機場 HND T3', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Haneda+Airport+Terminal+3', color: '#C24B38', badge: '1' });
+          dayPins.push({ id: `itin_${x.row}_tsa`, lat: 25.0697, lng: 121.5525, title: '回程抵達｜台北松山 TSA', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taipei+Songshan+Airport', color: '#2E4A62', badge: '✈' });
         } else if (x.lat && x.lng) {
-          dayPins.push({ id: `itin_${x.row}`, lat: x.lat, lng: x.lng, title: x.title, sub: `${x.time}｜${x.place}`, mapUrl: x.mapUrl, color: '#C24B38', badge: String(dayPins.filter(p => p.badge !== '✈').length + 1) });
+          dayPins.push({ id: `itin_${x.row}`, lat: x.lat, lng: x.lng, title: x.title, meta: [x.time, x.place].filter(Boolean).join('｜'), detail: x.note || '', mapUrl: x.mapUrl, color: '#C24B38', badge: String(dayPins.filter(p => p.badge !== '✈').length + 1) });
         }
       });
       return { dayPins, flightArcs };
@@ -756,14 +805,8 @@
               </div>
             </div>
             <div id="itin-map" class="w-full h-[250px]"></div>
-            <div id="map-selected-bar" class="bg-white/95 border-t border-[#E5DFD3] px-3 py-2 flex items-center justify-between gap-2 min-h-[48px]">
-              ${defaultPin ? `
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full shrink-0" style="background:${defaultPin.color}"></span><p class="text-xs font-semibold text-[#1F1E1C] truncate">${esc(defaultPin.title)}</p></div>
-                  <p class="text-[11px] text-[#6B655B] truncate mt-0.5">${esc(defaultPin.sub)}</p>
-                </div>
-                ${defaultPin.mapUrl ? `<a href="${esc(defaultPin.mapUrl)}" target="_blank" rel="noopener" class="shrink-0 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-[#2E4A62] text-white no-underline">導航 ↗</a>` : ''}
-              ` : `<p class="text-xs text-[#6B655B]">點擊地圖標記或下方行程查看導航</p>`}
+            <div id="map-selected-bar" class="bg-white border-t border-[#E5DFD3] px-3.5 py-3">
+              ${renderMapFooterInner(defaultPin, '點擊地圖標記或下方行程查看完整資訊與導航')}
             </div>
           </div>
         </div>
@@ -783,7 +826,7 @@
             }
             const pinObj = dayPins.find(p => p.id === `itin_${x.row}`);
             return `
-              <div onclick='${pinObj ? `focusPinOnMap(${pinObj.lat},${pinObj.lng},${JSON.stringify(pinObj).replace(/'/g,"&#39;")})` : ''}' class="card-surface rounded-2xl p-3.5 transition ${pinObj ? 'cursor-pointer active:scale-[0.99]' : ''}">
+              <div onclick='${pinObj ? `focusPinOnMap(${pinObj.lat},${pinObj.lng},${JSON.stringify(pinObj).replace(/'/g,"&#39;")},"itin-map")` : ''}' class="card-surface rounded-2xl p-3.5 transition ${pinObj ? 'cursor-pointer active:scale-[0.99]' : ''}">
                 <div class="flex items-start justify-between gap-2">
                   <div class="flex items-center gap-2 min-w-0">
                     ${pinObj ? `<span class="w-5 h-5 rounded-full bg-[#C24B38] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">${pinObj.badge}</span>` : ''}
@@ -811,13 +854,19 @@
 
     function selectDate(d) { state.selectedDate = d; state.mapScope = 'city'; state.selectedPinId = null; render(); }
 
-    // ---- TAB 2: EXPLORE ----
+    // ---- TAB 2: EXPLORE (6 separate categories: 逛店 / 景點 / 美食 / 跑團 / 待辦 / 衝浪) ----
     function getExploreContext() {
       let list = [];
       if (state.exploreSub === 'shop') list = TRIP.explore.filter(x => x.cat === 'shop');
-      else if (state.exploreSub === 'placefood') list = TRIP.explore.filter(x => x.cat === 'place' || x.cat === 'food');
+      else if (state.exploreSub === 'place') list = TRIP.explore.filter(x => x.cat === 'place');
+      else if (state.exploreSub === 'food') list = TRIP.explore.filter(x => x.cat === 'food');
       else if (state.exploreSub === 'runs') list = TRIP.runs.map(r => ({ ...r, cat: 'run', tag: '跑團' }));
-      else list = [...TRIP.localTodos.map(t => ({ ...t, cat: 'todo', tag: '當地待辦' })), ...TRIP.explore.filter(x => x.cat === 'life' || x.cat === 'surf')];
+      else if (state.exploreSub === 'todo') list = [
+        ...TRIP.localTodos.map(t => ({ ...t, cat: 'todo', tag: '當地待辦' })),
+        ...TRIP.explore.filter(x => x.cat === 'life').map(l => ({ ...l, tag: '生活體驗' }))
+      ];
+      else list = TRIP.explore.filter(x => x.cat === 'surf').map(s => ({ ...s, tag: '湘南衝浪' }));
+
       const rawAreas = [...new Set(list.map(x => x.area).filter(Boolean))];
       const areas = ['全部', ...rawAreas.filter(a => a !== '其他'), ...(rawAreas.includes('其他') ? ['其他'] : [])];
       const tags = ['全部', ...new Set(list.map(x => x.tag).filter(Boolean))];
@@ -833,29 +882,44 @@
     function renderExplore() {
       const { areas, tags, filtered } = getExploreContext();
       window._curExploreList = filtered;
+      const shopCount = TRIP.explore.filter(x => x.cat === 'shop').length;
+      const placeCount = TRIP.explore.filter(x => x.cat === 'place').length;
+      const foodCount = TRIP.explore.filter(x => x.cat === 'food').length;
+      const todoCount = TRIP.localTodos.length + TRIP.explore.filter(x => x.cat === 'life').length;
+      const surfCount = TRIP.explore.filter(x => x.cat === 'surf').length;
+
       const subTabs = [
-        { id: 'shop', label: `逛店 (${TRIP.explore.filter(x => x.cat === 'shop').length})` },
-        { id: 'placefood', label: `景點・美食 (${TRIP.explore.filter(x => x.cat === 'place' || x.cat === 'food').length})` },
+        { id: 'shop', label: `逛店 (${shopCount})` },
+        { id: 'place', label: `景點 (${placeCount})` },
+        { id: 'food', label: `美食 (${foodCount})` },
         { id: 'runs', label: `跑團 (${TRIP.runs.length})` },
-        { id: 'other', label: `待辦・衝浪` }
+        { id: 'todo', label: `待辦 (${todoCount})` },
+        { id: 'surf', label: `衝浪 (${surfCount})` }
       ];
       const mapPins = filtered.filter(x => x.lat && x.lng).map((x, i) => ({
         id: `ex_${x.col}_${x.row}`, lat: x.lat, lng: x.lng, title: x.name,
-        sub: `${x.area}・${x.tag}｜${x.note}`, mapUrl: x.link,
-        color: x.cat === 'run' ? '#3A6653' : '#2E4A62', badge: String(i + 1)
+        meta: [x.area, x.tag].filter(Boolean).join('・'),
+        detail: x.note || '',
+        mapUrl: x.link,
+        color: x.cat === 'run' ? '#3A6653' : (x.cat === 'food' ? '#C24B38' : '#2E4A62'),
+        badge: String(i + 1)
       }));
+      window._curExplorePins = mapPins;
+      const activeExplorePin = mapPins.find(p => p.id === state.selectedPinId) || mapPins[0] || null;
 
       const html = `
         <div class="px-4 pt-3 space-y-3">
-          <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
-            ${subTabs.map(t => `<button onclick="state.exploreSub='${t.id}';state.exploreArea='全部';state.exploreTag='全部';render()" class="shrink-0 text-xs px-3 py-1.5 rounded-full font-medium border cursor-pointer ${state.exploreSub===t.id?'bg-[#1F1E1C] text-white border-[#1F1E1C]':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${t.label}</button>`).join('')}
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            ${subTabs.map(t => `<button onclick="state.exploreSub='${t.id}';state.exploreArea='全部';state.exploreTag='全部';state.selectedPinId=null;render()" class="shrink-0 text-xs px-3 py-1.5 rounded-full font-medium border cursor-pointer transition ${state.exploreSub===t.id?'bg-[#1F1E1C] text-white border-[#1F1E1C]':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${t.label}</button>`).join('')}
           </div>
           <div class="space-y-1.5">
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span class="text-[11px] text-[#8C8476] shrink-0">區域</span>
-              ${areas.map(a => `<button onclick="state.exploreArea='${esc(a)}';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.exploreArea===a?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(a)}</button>`).join('')}
-            </div>
-            ${tags.length > 2 ? `<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"><span class="text-[11px] text-[#8C8476] shrink-0">類型</span>${tags.map(t => `<button onclick="state.exploreTag='${esc(t)}';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.exploreTag===t?'bg-[#C24B38] text-white border-[#C24B38]':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(t)}</button>`).join('')}</div>` : ''}
+            ${areas.length > 2 ? `
+              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span class="text-[11px] text-[#8C8476] shrink-0">區域</span>
+                ${areas.map(a => `<button onclick="state.exploreArea='${esc(a)}';state.selectedPinId=null;render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.exploreArea===a?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(a)}</button>`).join('')}
+              </div>
+            ` : ''}
+            ${tags.length > 2 ? `<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"><span class="text-[11px] text-[#8C8476] shrink-0">類型</span>${tags.map(t => `<button onclick="state.exploreTag='${esc(t)}';state.selectedPinId=null;render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.exploreTag===t?'bg-[#C24B38] text-white border-[#C24B38]':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(t)}</button>`).join('')}</div>` : ''}
           </div>
           <div class="flex items-center justify-between text-xs">
             <label class="inline-flex items-center gap-1.5 text-[#5E584F] cursor-pointer">
@@ -871,29 +935,35 @@
             <div class="relative rounded-2xl overflow-hidden border border-[#DFD8CA] bg-[#EDE9DF]">
               <div class="absolute top-2 right-2 z-[400]"><button onclick="locateMeLive()" class="px-2.5 py-1 rounded-full border text-[11px] font-medium shadow-sm cursor-pointer ${state.userLoc?'bg-[#2563EB] text-white border-[#2563EB]':'bg-white/95 border-[#DFD8CA] text-[#2563EB]'}">◎ 我的位置</button></div>
               <div id="explore-map" class="w-full h-[250px]"></div>
-              <div id="map-selected-bar" class="bg-white/95 border-t border-[#E5DFD3] px-3 py-2 flex items-center justify-between gap-2 min-h-[46px]">
-                <p class="text-xs text-[#6B655B]">點擊地圖標記查看詳情與導航</p>
+              <div id="map-selected-bar" class="bg-white border-t border-[#E5DFD3] px-3.5 py-3">
+                ${renderMapFooterInner(activeExplorePin, '點擊地圖標記或下方店家，地圖會自動移動到該位置')}
               </div>
             </div>
           ` : ''}
           <div class="space-y-2">
             ${filtered.map((x, idx) => {
-              const pinIdx = mapPins.findIndex(p => p.id === `ex_${x.col}_${x.row}`);
+              const pinId = `ex_${x.col}_${x.row}`;
+              const pinObj = mapPins.find(p => p.id === pinId);
+              const pinIdx = mapPins.findIndex(p => p.id === pinId);
+              const isSelected = state.selectedPinId === pinId;
               return `
-                <div class="card-surface rounded-2xl p-3 flex items-start gap-2.5 ${x.done?'opacity-65':''}">
-                  <button onclick="toggleSheetCheck(window._curExploreList, ${idx})" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button>
+                <div data-explore-pin="${pinObj ? pinId : ''}" onclick="${pinObj ? `focusExploreItem('${pinId}')` : ''}" class="card-surface rounded-2xl p-3 flex items-start gap-2.5 transition ${x.done?'opacity-65':''} ${pinObj ? 'cursor-pointer active:scale-[0.99]' : ''} ${isSelected ? 'ring-2 ring-[#2E4A62]/40 border-[#2E4A62]' : ''}">
+                  <button onclick="event.stopPropagation();toggleSheetCheck(window._curExploreList, ${idx})" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button>
                   <div class="flex-1 min-w-0">
                     <div class="flex items-start justify-between gap-2">
                       <p class="text-xs font-semibold text-[#1F1E1C] leading-snug ${x.done?'line-through':''}">
-                        ${state.exploreView==='map' && pinIdx>=0 ? `<span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#2E4A62] text-white text-[10px] mr-1">${pinIdx+1}</span>` : ''}${esc(x.name)}
+                        ${state.exploreView==='map' && pinIdx>=0 ? `<span class="inline-flex items-center justify-center w-4 h-4 rounded-full text-white text-[10px] mr-1" style="background:${pinObj.color}">${pinIdx+1}</span>` : ''}${esc(x.name)}
                       </p>
-                      ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener" class="shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-[#EEF3F6] text-[#2E4A62] font-medium no-underline">導航/連結 ↗</a>` : ''}
+                      <div class="flex items-center gap-1 shrink-0">
+                        ${pinObj && state.exploreView==='list' ? `<button onclick="event.stopPropagation();focusExploreItem('${pinId}')" class="text-[11px] px-2 py-0.5 rounded-md bg-[#F2EFE8] text-[#4A463F] font-medium cursor-pointer">看地圖</button>` : ''}
+                        ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-[11px] px-2 py-0.5 rounded-md bg-[#EEF3F6] text-[#2E4A62] font-medium no-underline">導航 ↗</a>` : ''}
+                      </div>
                     </div>
                     <div class="flex flex-wrap gap-1 mt-1">
                       ${x.area ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(x.area)}</span>` : ''}
                       ${x.tag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332]">${esc(x.tag)}</span>` : ''}
                     </div>
-                    ${x.note ? `<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed">${esc(x.note)}</p>` : ''}
+                    ${x.note ? `<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed break-words">${esc(x.note)}</p>` : ''}
                   </div>
                 </div>
               `;
@@ -1139,12 +1209,21 @@
         main.innerHTML = html;
         const activeBtn = main.querySelector(`#date-strip button[data-date="${CSS.escape(state.selectedDate)}"]`);
         if (activeBtn) activeBtn.scrollIntoView({ inline: 'center', block: 'nearest' });
-        const nearby = state.showNearbyShops ? TRIP.explore.filter(s => s.lat && s.lng && (s.cat === 'shop' || s.cat === 'food')).map(s => ({ id: `near_${s.row}`, lat: s.lat, lng: s.lng, title: s.name, sub: `${s.area}・${s.tag}｜${s.note}`, mapUrl: s.link, color: '#2E4A62' })) : [];
+        const nearby = state.showNearbyShops ? TRIP.explore.filter(s => s.lat && s.lng && (s.cat === 'shop' || s.cat === 'food')).map(s => ({ id: `near_${s.row}`, lat: s.lat, lng: s.lng, title: s.name, meta: [s.area, s.tag].filter(Boolean).join('・'), detail: s.note || '', mapUrl: s.link, color: '#2E4A62' })) : [];
         mountLeafletMap('itin-map', dayPins, nearby, true, flightArcs);
       } else if (state.tab === 'explore') {
         const { html, mapPins } = renderExplore();
         main.innerHTML = html;
-        if (state.exploreView === 'map') mountLeafletMap('explore-map', mapPins, [], false, []);
+        if (state.exploreView === 'map') {
+          mountLeafletMap('explore-map', mapPins, [], false, []);
+          if (state.selectedPinId) {
+            const sel = mapPins.find(p => p.id === state.selectedPinId);
+            if (sel && leafletMap) {
+              leafletMap.setView([sel.lat, sel.lng], 16);
+              updateMapFooter(sel);
+            }
+          }
+        }
       } else if (state.tab === 'checklists') {
         main.innerHTML = renderChecklists();
       } else if (state.tab === 'expenses') {
