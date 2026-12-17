@@ -33,6 +33,7 @@
     }
     .check-box.checked { background-color: #3A6653; border-color: #3A6653; color: #FFFFFF; }
     .leaflet-container { background: #EFECE3; font-family: inherit; z-index: 1; }
+    .leaflet-tile-pane { filter: saturate(0.82) sepia(0.10) contrast(0.98) brightness(1.02); }
     .leaflet-control-attribution { font-size: 9px !important; opacity: 0.65; }
     .jp-pin-wrap { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -50%); pointer-events: auto; }
     .jp-pin-dot {
@@ -520,16 +521,17 @@
       if (leafletMap) { leafletMap.remove(); leafletMap = null; }
 
       leafletMap = L.map(el, { zoomControl: false, attributionControl: true }).setView([35.658, 139.71], 12);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      L.control.zoom({ position: 'bottomleft' }).addTo(leafletMap);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        subdomains: 'abcd',
-        attribution: '© OpenStreetMap © CARTO'
+        attribution: '© OpenStreetMap contributors'
       }).addTo(leafletMap);
 
       leafletLayers = L.layerGroup().addTo(leafletMap);
       const fitCoords = [];
 
-      const tokyoPins = primaryPins.filter(p => p.lat >= 35.2 && p.lat <= 35.9 && p.lng >= 139.1 && p.lng <= 140.5);
+      // Central Tokyo + Haneda scope (excludes Narita 140.39 & Taiwan 121.x so 12/31 opens right on city streets)
+      const tokyoPins = primaryPins.filter(p => p.lat >= 35.50 && p.lat <= 35.75 && p.lng >= 139.55 && p.lng <= 139.85);
       const hasOutlier = primaryPins.length > tokyoPins.length && tokyoPins.length > 0;
       const isRegional = state.mapScope === 'all' && (hasOutlier || flightArcs.length > 0);
 
@@ -574,7 +576,9 @@
         });
         const m = L.marker([p.lat, p.lng], { icon, zIndexOffset: 500 }).addTo(leafletLayers);
         m.on('click', () => { state.selectedPinId = p.id; updateMapFooter(p); });
-        if (isRegional || (p.lat >= 35.2 && p.lat <= 35.9)) fitCoords.push([p.lat, p.lng]);
+        if (isRegional || !hasOutlier || (p.lat >= 35.50 && p.lat <= 35.75 && p.lng >= 139.55 && p.lng <= 139.85)) {
+          fitCoords.push([p.lat, p.lng]);
+        }
       });
 
       // Live GPS Blue Dot
@@ -586,8 +590,9 @@
       if (fitCoords.length === 1) {
         leafletMap.setView(fitCoords[0], 14);
       } else if (fitCoords.length > 1) {
-        leafletMap.fitBounds(fitCoords, { padding: [36, 36], maxZoom: 15 });
+        leafletMap.fitBounds(fitCoords, { padding: [40, 40], maxZoom: 15 });
       }
+      setTimeout(() => { if (leafletMap) leafletMap.invalidateSize(); }, 120);
     }
 
     function updateMapFooter(pin) {
