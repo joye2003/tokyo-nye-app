@@ -121,7 +121,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定</h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v4.3</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
@@ -492,7 +492,7 @@
       const milDoc = prep.find(p => p.item.includes('役男') && p.link);
       if (milDoc) docs.push({ id: 'doc_mil', leg: 'outbound', icon: '📄', title: milDoc.item, sub: milDoc.detail || '出發前確認離線可開', url: milDoc.link });
       docs.push({ id: 'doc_vjw', leg: 'both', icon: '🛂', title: 'Visit Japan Web（入境＆退稅 QR）', sub: '入境海關 QR；回程羽田 T3 也可用於免稅退款', url: 'https://vjw-lp.digital.go.jp/en/' });
-      const AGODA_BOOKINGS_URL = 'https://www.agoda.com/zh-tw/account/bookings.html';
+      const AGODA_BOOKINGS_URL = 'https://www.agoda.com/';
       const hotel1 = prep.find(p => p.item.includes('訂房確認') && p.link);
       const hotel2 = itinerary.find(x => (x.title.includes('接續入住') || x.title.includes('後段入住')) && x.refUrl);
       const agodaSheetUrl = [hotel1?.link, hotel2?.refUrl].find(u => u && /agoda\.com/i.test(u));
@@ -1140,7 +1140,7 @@
             if (!x.title) return `<div class="px-3.5 py-2.5 rounded-xl border border-dashed border-[#D8D0C0] bg-[#FAF8F3] flex items-center justify-between text-xs text-[#8C8476]"><span>${esc(x.time||'空檔')}｜${isReturnDay?'返抵台北・自由安排':'自由空檔（可從靈感庫挑點放進口袋）'}</span>${isReturnDay?'':`<button onclick="state.pocketDate='${esc(state.selectedDate)}';switchTab('explore')" class="text-[#B87424] font-semibold cursor-pointer shrink-0 ml-2">挑點 →</button>`}</div>`;
             const pinObj = dayPins.find(p => p.id === `itin_${x.row}`);
             const isHotelCard = (x.title.includes('入住') || x.title.includes('Do-C') || (x.status && x.status.includes('住宿'))) && !x.title.includes('借住');
-            const agodaLink = isHotelCard ? ((x.refUrl && /agoda\.com/i.test(x.refUrl)) ? x.refUrl : 'https://www.agoda.com/zh-tw/account/bookings.html') : null;
+            const agodaLink = isHotelCard ? ((x.refUrl && /agoda\.com/i.test(x.refUrl)) ? x.refUrl : 'https://www.agoda.com/') : null;
             const otherRefUrl = (x.refUrl && x.refUrl !== agodaLink) ? x.refUrl : null;
             return `
               <div onclick='${pinObj ? `focusPinOnMap(${pinObj.lat},${pinObj.lng},${JSON.stringify(pinObj).replace(/'/g,"&#39;")},"itin-map")` : ''}' class="card-surface rounded-2xl p-3.5 transition ${pinObj?'cursor-pointer active:scale-[0.99]':''}">
