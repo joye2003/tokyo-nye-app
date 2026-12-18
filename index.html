@@ -79,8 +79,8 @@
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="inline-block w-2 h-2 rounded-full bg-[#C24B38] shrink-0"></span>
-          <h1 class="text-[16px] font-semibold tracking-tight text-[#1F1E1C] truncate">東京跨年手札</h1>
-          <span class="text-[11px] px-1.5 py-0.5 rounded bg-[#EAE4D7] text-[#6B655B] font-medium shrink-0">12/31–1/9</span>
+          <h1 class="text-[16px] font-semibold tracking-tight text-[#1F1E1C] whitespace-nowrap">東京跨年手札</h1>
+          <span class="hidden min-[420px]:inline text-[11px] px-1.5 py-0.5 rounded bg-[#EAE4D7] text-[#6B655B] font-medium shrink-0">12/31–1/9</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button id="boarding-hdr-btn" onclick="toggleBoarding()" class="flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-semibold border transition cursor-pointer">
@@ -496,8 +496,11 @@
       if (hotel1) docs.push({ id: 'doc_hotel1', leg: 'outbound', icon: '🏨', title: '住宿訂房確認信（前段）', sub: hotel1.detail || '12/31–1/4 訂房確認', url: hotel1.link });
       const hotel2 = itinerary.find(x => (x.title.includes('接續入住') || x.title.includes('後段入住')) && x.refUrl);
       if (hotel2) docs.push({ id: 'doc_hotel2', leg: 'both', icon: '🏨', title: '住宿訂房確認信（後段）', sub: hotel2.note || '1/4–1/9 訂房確認', url: hotel2.refUrl });
-      const hndMap = taxfree.find(t => (t.when.includes('羽田') || t.item.includes('羽田')) && t.link);
+      const hndMap = taxfree.find(t => t.link && (t.link.includes('tax_refund') || t.link.includes('tokyo-haneda')))
+        || taxfree.find(t => (t.when.includes('退稅') || t.item.includes('退稅')) && t.link);
       if (hndMap) docs.push({ id: 'doc_hnd_map', leg: 'return', icon: '🗺️', title: '羽田 T3 退稅機與櫃台地圖', sub: 'T3 3F 安檢前先刷護照做海關確認，再托運', url: hndMap.link });
+      const evaHnd = taxfree.find(t => t.link && t.link.includes('evaair.com'));
+      if (evaHnd) docs.push({ id: 'doc_eva_hnd', leg: 'return', icon: '🛫', title: '長榮羽田 T3 報到櫃台資訊', sub: '羽田機場第 3 航廈報到與行李托運參考', url: evaHnd.link });
       // Also pull any extra future docs added under ② 存到手機 in 去程準備清單
       let inPhoneSection = false;
       for (const p of prep) {
@@ -994,7 +997,7 @@
         }
       });
       (pocketItems || []).forEach(p => {
-        if (p.lat && p.lng) dayPins.push({ id: `pk_${p.uid}`, lat: p.lat, lng: p.lng, title: `★ ${p.name}`, meta: `今日想去口袋・${p.area}`, detail: p.note || '', mapUrl: p.link, color: '#B87424', badge: '★' });
+        if (p.lat && p.lng) dayPins.push({ id: `pk_${p.uid}`, lat: p.lat, lng: p.lng, title: p.name, meta: `今日想去口袋・${p.area}`, detail: p.note || '', mapUrl: p.link, color: '#B87424', badge: '★' });
       });
       return { dayPins, flightArcs };
     }
