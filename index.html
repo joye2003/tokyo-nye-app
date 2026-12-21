@@ -121,7 +121,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v4.4</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v4.5</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
@@ -295,7 +295,8 @@
       }
     } catch (e) {}
 
-    function getApiUrl() { return localStorage.getItem(API_URL_KEY) || ''; }
+    const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbws3SibMT4KIzLqdpYDbIJEWU2FCeN1DzcY_N3AhbdKE2XNwIwgsEWruYpB08g0ehUc/exec';
+    function getApiUrl() { return localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL; }
 
     const BOARDING_CONFIG = {
       outbound: {
@@ -479,11 +480,50 @@
         return { ...x, lat: loc.lat, lng: loc.lng, area: loc.area, mapUrl, refUrl };
       });
 
+      const extractInlineUrls = (rawText) => {
+        const text = String(rawText || '');
+        const urls = [];
+        const re = /https?:\/\/[^\s"'<>）)]+/g;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          const u = m[0].replace(/[。、，；：!！?？]+$/, '');
+          if (!urls.includes(u)) urls.push(u);
+        }
+        const cleanText = text
+          .replace(/(?:教學|連結|網址)\s*[:：]\s*https?:\/\/[^\s"'<>）)]+/g, '')
+          .replace(/https?:\/\/[^\s"'<>）)]+/g, '')
+          .replace(/\s*[｜|]\s*(?=[｜|]|$)/g, '')
+          .replace(/^\s*[｜|]\s*|\s*[｜|]\s*$/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        return { cleanText, urls };
+      };
+      const labelForUrl = (u, ctx = '') => {
+        if (!u) return '查看連結';
+        if (u.includes('1Mv8XOKOL')) return '前段確認 PDF';
+        if (u.includes('1cTs0oQeB')) return '後段確認 PDF';
+        if (u.includes('1RgBs6L3A') || u.includes('1zcZKre7T')) return '入住說明 PDF';
+        if (u.includes('esunbank.com.tw') || ctx.includes('PayPay')) return '玉山 PayPay 教學';
+        if (/agoda\.(com|onelink\.me)/i.test(u)) return 'Agoda 訂單';
+        if (u.includes('drive.google.com')) return '雲端 PDF';
+        if (u.includes('mail.google.com')) return '確認信';
+        return '查看連結';
+      };
+
       const prep = (raw.prep || []).map(p => ({ ...p, sheet: '去程準備清單', col: 1, nameCol: 3, colLetter: 'A' }));
       const shopping = (raw.shopping || []).map(s => ({ ...s, sheet: '採買清單', col: 1, nameCol: 3, colLetter: 'A' }));
       const taxfree = (raw.taxfree || []).map(t => ({ ...t, sheet: '日本退稅｜羽田', col: 1, nameCol: 3, colLetter: 'A' }));
 
-      // Dynamically build Travel Document Wallet from live synced sheet links (zero private links in repo!)
+      // Extract accommodation PDFs & PayPay guide from live synced sheet text
+      const hotelPrepRow = prep.find(p => p.item.includes('訂房確認'));
+      const hotelInlineUrls = extractInlineUrls(hotelPrepRow?.detail).urls;
+      const hotelPdf1 = hotelInlineUrls.find(u => u.includes('1Mv8XOKOL')) || hotelInlineUrls[0] || null;
+      const hotelPdf2 = hotelInlineUrls.find(u => u.includes('1cTs0oQeB')) || hotelInlineUrls[1] || null;
+      const hotelCheckinPdf = hotelInlineUrls.find(u => u.includes('1RgBs6L3A') || u.includes('1zcZKre7T')) || hotelInlineUrls[2] || null;
+      const paypayPrepRow = prep.find(p => (p.detail || '').includes('esunbank.com.tw') || (p.detail || '').includes('PayPay'));
+      const paypayGuideUrl = extractInlineUrls(paypayPrepRow?.detail).urls.find(u => u.includes('esunbank')) || 'https://event.esunbank.com.tw/credit/1120928j_paypay/tutorial.html';
+
+      // Dynamically build Travel Document Wallet from live synced sheet links
       const docs = [];
       const tr866 = itinerary.find(x => x.title.includes('TR866') && x.refUrl);
       if (tr866) docs.push({ id: 'doc_tr866', leg: 'outbound', icon: '🎫', title: '去程電子機票 PDF（酷航 TR866）', sub: `${tr866.time}｜${tr866.place}`, url: tr866.refUrl });
@@ -494,38 +534,42 @@
       docs.push({ id: 'doc_vjw', leg: 'both', icon: '🛂', title: 'Visit Japan Web（入境＆退稅 QR）', sub: '入境海關 QR；回程羽田 T3 也可用於免稅退款', url: 'https://vjw-lp.digital.go.jp/en/' });
       const AGODA_BOOKINGS_URL = 'https://agoda.onelink.me/1640755593/?af_dp=agoda%3A%2F%2Fmmb&deep_link_value=agoda%3A%2F%2Fmmb&pid=Redirect&c=EmailQRCode&af_web_dp=https%3A%2F%2Fwww.agoda.com%2Fzh-tw%2Faccount%2Fbookings.html';
       const isAgodaUrl = (u) => Boolean(u && /agoda\.(com|onelink\.me)/i.test(u));
-      const hotel1 = prep.find(p => p.item.includes('訂房確認') && p.link);
+      const hotel1 = hotelPrepRow;
       const hotel2 = itinerary.find(x => (x.title.includes('接續入住') || x.title.includes('後段入住')) && x.refUrl);
       const h1Agoda = isAgodaUrl(hotel1?.link) ? hotel1.link : null;
       const h2Agoda = isAgodaUrl(hotel2?.refUrl) ? hotel2.refUrl : null;
       const hotelEmailBackup = [hotel1?.link, hotel2?.refUrl].find(u => u && !isAgodaUrl(u));
-      if (h1Agoda && h2Agoda && h1Agoda !== h2Agoda) {
-        docs.push({ id: 'doc_agoda_1', leg: 'outbound', icon: '🏨', title: '住宿訂房｜前段（12/31–1/4）', sub: 'Do-C Gotanda・4 晚（直開 Agoda 該筆訂單）', url: h1Agoda, btnLabel: '開訂單 ↗' });
-        docs.push({ id: 'doc_agoda_2', leg: 'both', icon: '🏨', title: '住宿訂房｜後段（1/4–1/9）', sub: 'Do-C Gotanda・5 晚（直開 Agoda 該筆訂單）', url: h2Agoda, btnLabel: '開訂單 ↗' });
-      } else {
-        docs.push({
-          id: 'doc_agoda_hotel',
-          leg: 'both',
-          icon: '🏨',
-          title: '住宿訂房（Agoda 我的訂單）',
-          sub: 'Do-C Gotanda｜12/31–1/4（4 晚）＋1/4–1/9（5 晚）共兩筆訂單',
-          url: h1Agoda || h2Agoda || AGODA_BOOKINGS_URL,
-          btnLabel: '開 Agoda ↗',
-          secondaryUrl: hotelEmailBackup || null,
-          secondaryLabel: '確認信'
-        });
-      }
+      const hotelExtraLinks = [];
+      if (hotelPdf1) hotelExtraLinks.push({ label: '前段 PDF', url: hotelPdf1 });
+      if (hotelPdf2) hotelExtraLinks.push({ label: '後段 PDF', url: hotelPdf2 });
+      if (hotelCheckinPdf) hotelExtraLinks.push({ label: '入住說明', url: hotelCheckinPdf });
+      if (hotelEmailBackup) hotelExtraLinks.push({ label: '確認信', url: hotelEmailBackup });
+      docs.push({
+        id: 'doc_agoda_hotel',
+        leg: 'both',
+        icon: '🏨',
+        title: '住宿訂房（Agoda 我的訂單）',
+        sub: 'Do-C Gotanda｜12/31–1/4（4 晚）＋1/4–1/9（5 晚）共兩筆',
+        url: h1Agoda || h2Agoda || AGODA_BOOKINGS_URL,
+        btnLabel: '開 Agoda ↗',
+        extraLinks: hotelExtraLinks
+      });
       const hndMap = taxfree.find(t => t.link && (t.link.includes('tax_refund') || t.link.includes('tokyo-haneda')))
         || taxfree.find(t => (t.when.includes('退稅') || t.item.includes('退稅')) && t.link);
       if (hndMap) docs.push({ id: 'doc_hnd_map', leg: 'return', icon: '🗺️', title: '羽田 T3 退稅機與櫃台地圖', sub: 'T3 3F 安檢前先刷護照做海關確認，再托運', url: hndMap.link });
       const evaHnd = taxfree.find(t => t.link && t.link.includes('evaair.com'));
       if (evaHnd) docs.push({ id: 'doc_eva_hnd', leg: 'return', icon: '🛫', title: '長榮羽田 T3 報到櫃台資訊', sub: '羽田機場第 3 航廈報到與行李托運參考', url: evaHnd.link });
-      // Also pull any extra future docs added under ② 存到手機 in 去程準備清單
+      // Also pull any extra future docs added under ② 存到手機 in 去程準備清單 (hyperlink OR plain-text URL)
       let inPhoneSection = false;
       for (const p of prep) {
         if (p.is_section) { inPhoneSection = p.item.includes('存到手機'); continue; }
-        if (inPhoneSection && p.link && !docs.some(d => d.url === p.link || d.secondaryUrl === p.link)) {
-          docs.push({ id: `doc_p_${p.row}`, leg: 'both', icon: '📎', title: p.item, sub: p.detail || '來自去程準備清單', url: p.link });
+        if (!inPhoneSection) continue;
+        const parsed = extractInlineUrls(p.detail);
+        const candidates = [p.link, ...parsed.urls].filter(Boolean);
+        for (const u of candidates) {
+          if (!docs.some(d => d.url === u || (d.extraLinks || []).some(e => e.url === u))) {
+            docs.push({ id: `doc_p_${p.row}_${docs.length}`, leg: 'both', icon: '📎', title: p.item, sub: parsed.cleanText || '來自去程準備清單', url: u });
+          }
         }
       }
 
@@ -539,7 +583,11 @@
         rate: raw.rate || 0.2075,
         prep, shopping, taxfree,
         promos: raw.promos || [],
-        docs
+        docs,
+        hotelPdfs: { pdf1: hotelPdf1, pdf2: hotelPdf2, checkin: hotelCheckinPdf },
+        paypayGuideUrl,
+        extractInlineUrls,
+        labelForUrl
       };
     }
 
@@ -984,7 +1032,7 @@
           <section class="card-surface rounded-2xl p-3.5 space-y-2.5">
             <div class="flex items-center justify-between gap-2"><div><h2 class="text-sm font-semibold">📂 隨身文件夾</h2><p class="text-[11px] text-[#6B655B]">自動同步試算表連結＋手動加存保單／備忘</p></div><button onclick="openDocModal()" class="shrink-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 新增</button></div>
             <div class="flex justify-between text-[11px] text-[#6B655B]"><span>顯示：${state.showAllDocs?'全部':(leg==='outbound'?'去程＋通用':'回程＋通用')} (${docs.length})</span><button onclick="state.showAllDocs=!state.showAllDocs;render()" class="text-[#2E4A62] underline cursor-pointer">${state.showAllDocs?'只看本航段':'看全部'}</button></div>
-            <div class="space-y-2">${docs.map(d => `<div class="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#EAE4D7] flex items-start justify-between gap-2"><div class="flex items-start gap-2 min-w-0"><span class="text-base leading-none mt-0.5">${d.icon||'📄'}</span><div class="min-w-0"><p class="text-xs font-semibold leading-snug break-words">${esc(d.title)}</p><p class="text-[11px] text-[#6B655B] mt-0.5 break-words">${esc(d.sub)}</p></div></div><div class="flex items-center gap-1 shrink-0">${d.secondaryUrl?`<a href="${esc(d.secondaryUrl)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-1 rounded-lg bg-white border border-[#DFD8CA] text-[#5E584F] font-medium no-underline">${esc(d.secondaryLabel||'備用')}</a>`:''}${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#2E4A62] text-white font-medium no-underline">${esc(d.btnLabel||'開啟 ↗')}</a>`:'<span class="text-[10px] px-2 py-1 rounded bg-[#EAE4D7] text-[#6B655B]">備忘</span>'}${d.custom?`<button onclick="deleteCustomDoc('${esc(d.id)}')" class="text-xs text-[#9A9285] px-1 cursor-pointer">×</button>`:''}</div></div>`).join('')}</div>
+            <div class="space-y-2">${docs.map(d => `<div class="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#EAE4D7] space-y-2"><div class="flex items-start justify-between gap-2"><div class="flex items-start gap-2 min-w-0"><span class="text-base leading-none mt-0.5">${d.icon||'📄'}</span><div class="min-w-0"><p class="text-xs font-semibold leading-snug break-words">${esc(d.title)}</p><p class="text-[11px] text-[#6B655B] mt-0.5 break-words">${esc(d.sub)}</p></div></div><div class="flex items-center gap-1 shrink-0">${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#2E4A62] text-white font-medium no-underline">${esc(d.btnLabel||'開啟 ↗')}</a>`:'<span class="text-[10px] px-2 py-1 rounded bg-[#EAE4D7] text-[#6B655B]">備忘</span>'}${d.custom?`<button onclick="deleteCustomDoc('${esc(d.id)}')" class="text-xs text-[#9A9285] px-1 cursor-pointer">×</button>`:''}</div></div>${(d.extraLinks && d.extraLinks.length)?`<div class="flex flex-wrap gap-1.5 pl-6">${d.extraLinks.map(el=>`<a href="${esc(el.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-white border border-[#DFD8CA] text-[#2E4A62] font-medium no-underline">${esc(el.label)} ↗</a>`).join('')}</div>`:''}</div>`).join('')}</div>
           </section>
           <section class="card-surface rounded-2xl p-3.5 space-y-2.5">
             <h2 class="text-sm font-semibold">⏱️ 到機場時間倒推表（${cfg.flight}）</h2>
@@ -1149,6 +1197,9 @@
             const isHotelCard = (x.title.includes('入住') || x.title.includes('Do-C') || (x.status && x.status.includes('住宿'))) && !x.title.includes('借住');
             const agodaLink = isHotelCard ? ((x.refUrl && /agoda\.(com|onelink\.me)/i.test(x.refUrl)) ? x.refUrl : 'https://agoda.onelink.me/1640755593/?af_dp=agoda%3A%2F%2Fmmb&deep_link_value=agoda%3A%2F%2Fmmb&pid=Redirect&c=EmailQRCode&af_web_dp=https%3A%2F%2Fwww.agoda.com%2Fzh-tw%2Faccount%2Fbookings.html') : null;
             const otherRefUrl = (x.refUrl && x.refUrl !== agodaLink) ? x.refUrl : null;
+            const isSecondStay = x.title.includes('接續入住') || x.title.includes('後段入住') || (x.date || '').startsWith('1/4');
+            const hotelPdfBtn = isHotelCard ? (isSecondStay ? TRIP.hotelPdfs?.pdf2 : TRIP.hotelPdfs?.pdf1) : null;
+            const hotelCheckinBtn = isHotelCard ? TRIP.hotelPdfs?.checkin : null;
             return `
               <div onclick='${pinObj ? `focusPinOnMap(${pinObj.lat},${pinObj.lng},${JSON.stringify(pinObj).replace(/'/g,"&#39;")},"itin-map")` : ''}' class="card-surface rounded-2xl p-3.5 transition ${pinObj?'cursor-pointer active:scale-[0.99]':''}">
                 <div class="flex items-start justify-between gap-2">
@@ -1158,7 +1209,7 @@
                 <h3 class="text-sm font-semibold text-[#1F1E1C] mt-1.5 leading-snug">${esc(x.title)}</h3>
                 ${x.place ? `<p class="text-xs text-[#2E4A62] mt-1">📍 ${esc(x.place)}</p>` : ''}
                 ${x.note ? `<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed break-words">${esc(x.note)}</p>` : ''}
-                ${(x.mapUrl || otherRefUrl || agodaLink) ? `<div class="mt-2.5 pt-2 border-t border-[#F0EBE0] flex items-center justify-end gap-3 flex-wrap">${agodaLink?`<a href="${esc(agodaLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-semibold text-[#C24B38] no-underline hover:underline">Agoda 訂單 ↗</a>`:''}${otherRefUrl?`<a href="${esc(otherRefUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#6B655B] no-underline hover:underline">${/mail\.google\.com/i.test(otherRefUrl)?'確認信':'相關檔案/官網'} ↗</a>`:''}${x.mapUrl?`<a href="${esc(x.mapUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">開啟 Google Maps 導航 ↗</a>`:''}</div>` : ''}
+                ${(x.mapUrl || otherRefUrl || agodaLink || hotelPdfBtn || hotelCheckinBtn) ? `<div class="mt-2.5 pt-2 border-t border-[#F0EBE0] flex items-center justify-end gap-2.5 flex-wrap">${agodaLink?`<a href="${esc(agodaLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-semibold text-[#C24B38] no-underline hover:underline">Agoda 訂單 ↗</a>`:''}${hotelPdfBtn?`<a href="${esc(hotelPdfBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">${isSecondStay?'後段確認 PDF':'前段確認 PDF'} ↗</a>`:''}${hotelCheckinBtn?`<a href="${esc(hotelCheckinBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">入住說明 ↗</a>`:''}${otherRefUrl?`<a href="${esc(otherRefUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#6B655B] no-underline hover:underline">${/mail\.google\.com/i.test(otherRefUrl)?'確認信':'相關檔案/官網'} ↗</a>`:''}${x.mapUrl?`<a href="${esc(x.mapUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">開啟 Google Maps 導航 ↗</a>`:''}</div>` : ''}
               </div>
             `;
           }).join('')}
@@ -1338,7 +1389,13 @@
               if (x.is_section) return `<div class="pt-2 pb-1 px-1 flex items-center justify-between"><span class="text-xs font-bold text-[#C24B38]">${esc(x.item)}</span><span class="text-[11px] text-[#8C8476] truncate ml-2">${esc(x.detail || x.note || '')}</span></div>`;
               if (state.listOnlyPending && x.done) return '';
               const subBadge = x.when || x.priority || '';
-              return `<div class="card-surface rounded-2xl p-3 flex items-start gap-2.5 ${x.done?'opacity-60':''}"><button onclick="toggleSheetItem(window._curChecklist[${idx}])" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button><div class="flex-1 min-w-0"><div class="flex items-start justify-between gap-2"><p class="text-xs font-semibold leading-snug ${x.done?'line-through':''}">${esc(x.item)}</p>${x.price?`<span class="shrink-0 text-xs font-mono font-semibold text-[#2E4A62]">${esc(x.price)}</span>`:''}</div>${subBadge?`<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(subBadge)}</span>`:''}${(x.detail||x.note)?`<p class="text-xs text-[#6B655B] mt-1 leading-relaxed break-words">${esc(x.detail||x.note)}</p>`:''}${x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener" class="inline-block mt-1.5 text-[11px] text-[#2E4A62] font-medium no-underline hover:underline">${esc(x.source||'查看連結')} ↗</a>`:''}</div></div>`;
+              const parsedText = TRIP.extractInlineUrls ? TRIP.extractInlineUrls(x.detail || x.note || '') : { cleanText: x.detail || x.note || '', urls: [] };
+              const allLinks = [];
+              if (x.link) allLinks.push({ url: x.link, label: x.source || (TRIP.labelForUrl ? TRIP.labelForUrl(x.link, x.item) : '查看連結') });
+              parsedText.urls.forEach(u => {
+                if (!allLinks.some(l => l.url === u)) allLinks.push({ url: u, label: TRIP.labelForUrl ? TRIP.labelForUrl(u, x.item) : '查看連結' });
+              });
+              return `<div class="card-surface rounded-2xl p-3 flex items-start gap-2.5 ${x.done?'opacity-60':''}"><button onclick="toggleSheetItem(window._curChecklist[${idx}])" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button><div class="flex-1 min-w-0"><div class="flex items-start justify-between gap-2"><p class="text-xs font-semibold leading-snug ${x.done?'line-through':''}">${esc(x.item)}</p>${x.price?`<span class="shrink-0 text-xs font-mono font-semibold text-[#2E4A62]">${esc(x.price)}</span>`:''}</div>${subBadge?`<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(subBadge)}</span>`:''}${parsedText.cleanText?`<p class="text-xs text-[#6B655B] mt-1 leading-relaxed break-words">${esc(parsedText.cleanText)}</p>`:''}${allLinks.length?`<div class="mt-2 flex flex-wrap gap-1.5">${allLinks.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-[#EEF3F6] text-[#2E4A62] font-medium no-underline">${esc(l.label)} ↗</a>`).join('')}</div>`:''}</div></div>`;
             }).join('')}
           </div>
         </div>
@@ -1371,7 +1428,7 @@
     // ---- TAB 5: PROMOS ----
     function renderPromos() {
       const filtered = TRIP.promos.filter(p => state.promoFilter === 'dec31' ? (p.period.includes('12/31') || p.period.includes('年底')) : (state.promoFilter === 'jan' ? (p.period.startsWith('1 月') || p.period.includes('旅程')) : true));
-      return `<div class="px-4 pt-3 space-y-3"><div class="p-3.5 rounded-2xl bg-[#F8EAE6] border border-[#ECCBC2] text-xs text-[#7D2C1E]"><p class="font-semibold">跨年刷卡鐵則（2026/12/31 切分）</p><p class="mt-0.5 leading-relaxed">玉山熊本熊卡 2026 指定店 8.5% 與 PayPay 3.5%＋免 1.5% 皆至 <b>12/31 止</b>；<b>1/1 起先不預扣舊回饋</b>，優先看店券＋退稅。</p></div><div class="flex gap-1.5"><button onclick="state.promoFilter='all';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='all'?'bg-[#1F1E1C] text-white border-[#1F1E1C]':'bg-white border-[#E5DFD3]'}">全部 (${TRIP.promos.length})</button><button onclick="state.promoFilter='dec31';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='dec31'?'bg-[#C24B38] text-white border-[#C24B38]':'bg-white border-[#E5DFD3]'}">12/31 前限定</button><button onclick="state.promoFilter='jan';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='jan'?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white border-[#E5DFD3]'}">1 月可用</button></div><div class="space-y-2.5">${filtered.map(p => `<div class="card-surface rounded-2xl p-3.5"><div class="flex justify-between gap-2"><span class="text-[11px] px-2 py-0.5 rounded-full font-medium ${(p.period.includes('12/31')||p.period.includes('年底'))?'bg-[#F8EAE6] text-[#B34332]':'bg-[#EEF3F6] text-[#2E4A62]'}">${esc(p.period)}</span>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener" class="text-[11px] font-medium text-[#2E4A62] no-underline shrink-0">${esc(p.link_label||'活動頁')} ↗</a>`:''}</div><h3 class="text-sm font-semibold mt-1.5">${esc(p.use)}</h3><p class="text-xs font-semibold text-[#C24B38] mt-0.5">${esc(p.offer)}</p><p class="text-xs text-[#4A463F] mt-1.5 leading-relaxed"><b>怎麼用：</b>${esc(p.howto)}</p><p class="text-[11px] text-[#6B655B] mt-1"><b>條件：</b>${esc(p.condition)}</p>${p.note?`<p class="text-[11px] text-[#6B655B] mt-1 pt-1.5 border-t border-[#F2EFE8]">💡 ${esc(p.note)}</p>`:''}</div>`).join('')}</div></div>`;
+      return `<div class="px-4 pt-3 space-y-3"><div class="p-3.5 rounded-2xl bg-[#F8EAE6] border border-[#ECCBC2] text-xs text-[#7D2C1E] space-y-2"><div><p class="font-semibold">跨年刷卡鐵則（2026/12/31 切分）</p><p class="mt-0.5 leading-relaxed">玉山熊本熊卡 2026 指定店 8.5% 與 PayPay 3.5%＋免 1.5% 皆至 <b>12/31 止</b>；<b>1/1 起先不預扣舊回饋</b>，優先看店券＋退稅。</p></div>${TRIP.paypayGuideUrl?`<a href="${esc(TRIP.paypayGuideUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-white border border-[#ECCBC2] text-[#7D2C1E] font-semibold no-underline">📱 玉山 Wallet × PayPay 日本付款教學 ↗</a>`:''}</div><div class="flex gap-1.5"><button onclick="state.promoFilter='all';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='all'?'bg-[#1F1E1C] text-white border-[#1F1E1C]':'bg-white border-[#E5DFD3]'}">全部 (${TRIP.promos.length})</button><button onclick="state.promoFilter='dec31';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='dec31'?'bg-[#C24B38] text-white border-[#C24B38]':'bg-white border-[#E5DFD3]'}">12/31 前限定</button><button onclick="state.promoFilter='jan';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='jan'?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white border-[#E5DFD3]'}">1 月可用</button></div><div class="space-y-2.5">${filtered.map(p => `<div class="card-surface rounded-2xl p-3.5"><div class="flex justify-between gap-2"><span class="text-[11px] px-2 py-0.5 rounded-full font-medium ${(p.period.includes('12/31')||p.period.includes('年底'))?'bg-[#F8EAE6] text-[#B34332]':'bg-[#EEF3F6] text-[#2E4A62]'}">${esc(p.period)}</span>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener" class="text-[11px] font-medium text-[#2E4A62] no-underline shrink-0">${esc(p.link_label||'活動頁')} ↗</a>`:''}</div><h3 class="text-sm font-semibold mt-1.5">${esc(p.use)}</h3><p class="text-xs font-semibold text-[#C24B38] mt-0.5">${esc(p.offer)}</p><p class="text-xs text-[#4A463F] mt-1.5 leading-relaxed"><b>怎麼用：</b>${esc(p.howto)}</p><p class="text-[11px] text-[#6B655B] mt-1"><b>條件：</b>${esc(p.condition)}</p>${p.note?`<p class="text-[11px] text-[#6B655B] mt-1 pt-1.5 border-t border-[#F2EFE8]">💡 ${esc(p.note)}</p>`:''}</div>`).join('')}</div></div>`;
     }
 
     // ---- Modals & CRUD ----
