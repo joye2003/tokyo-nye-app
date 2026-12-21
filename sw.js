@@ -1,9 +1,16 @@
-const CACHE_NAME = 'tokyo-nye-pwa-v4.5';
+const CACHE_NAME = 'tokyo-nye-pwa-v5.0';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './icon.svg'
+  './icon.svg',
+  './vault/manifest.enc',
+  './vault/doc_1.enc',
+  './vault/doc_2.enc',
+  './vault/doc_3.enc',
+  './vault/doc_4.enc',
+  './vault/doc_5.enc',
+  './vault/doc_6.enc'
 ];
 
 self.addEventListener('install', (event) => {

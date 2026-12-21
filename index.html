@@ -6,6 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="東京跨年" />
+  <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#F6F3EC" />
   <title>東京跨年手札｜12/31–1/9</title>
   <link rel="manifest" href="./manifest.json" />
@@ -121,7 +122,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v4.5</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.0</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
@@ -173,6 +174,71 @@
           <button onclick="saveCustomDoc()" class="w-full py-2.5 rounded-xl bg-[#C24B38] text-white font-semibold text-xs cursor-pointer">加入隨身文件夾</button>
         </div>
       </div>
+    </div>
+
+    <!-- Unlock Encrypted Offline Vault Modal -->
+    <div id="vault-pass-modal" class="fixed inset-0 z-50 bg-black/45 hidden items-end justify-center">
+      <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">🔓 解鎖離線加密文件庫</h3>
+            <p class="text-xs text-[#6B655B]">AES-256 加密保護，解鎖一次後即可在本機離線秒開</p>
+          </div>
+          <button onclick="closeVaultModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
+        </div>
+        <input id="vault-pass-input" type="password" inputmode="numeric" autocomplete="current-password" placeholder="請輸入解鎖密碼" onkeydown="if(event.key==='Enter')submitVaultUnlock()" class="w-full h-11 bg-white border border-[#DFD8CA] rounded-xl px-3 text-sm font-mono tracking-widest" />
+        <label class="flex items-center gap-2 text-xs text-[#5E584F] cursor-pointer">
+          <input id="vault-remember" type="checkbox" checked class="accent-[#3A6653] w-4 h-4" />
+          <span>記在這支手機上（下次打開自動解鎖，不用重輸）</span>
+        </label>
+        <button onclick="submitVaultUnlock()" class="w-full py-2.5 rounded-xl bg-[#2E4A62] text-white font-semibold text-xs cursor-pointer">確認解鎖</button>
+      </div>
+    </div>
+
+    <!-- Save Local Photo / QR / PDF Offline (IndexedDB, never uploaded) -->
+    <div id="offline-add-modal" class="fixed inset-0 z-50 bg-black/45 hidden items-end justify-center">
+      <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">📱 存照片 / QR / PDF 到手機離線看</h3>
+            <p class="text-xs text-[#6B655B]">檔案只存在這支手機裡（IndexedDB），不上傳網路、飛航模式秒開</p>
+          </div>
+          <button onclick="closeOfflineAddModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
+        </div>
+        <div class="space-y-2.5 text-xs">
+          <label class="block">
+            <span class="text-[#6B655B] block mb-1">選擇照片（如 VJW QR 截圖）或 PDF</span>
+            <input id="offline-file-input" type="file" accept="image/*,application/pdf" onchange="onOfflineFilePicked(this)" class="w-full text-xs bg-white border border-[#DFD8CA] rounded-lg p-2" />
+          </label>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="block">
+              <span class="text-[#6B655B] block mb-1">適用航段</span>
+              <select id="offline-file-leg" class="w-full h-9 bg-white border border-[#DFD8CA] rounded-lg px-2 text-xs">
+                <option value="both">去回程通用</option>
+                <option value="outbound">去程 TR866</option>
+                <option value="return">回程 BR189</option>
+              </select>
+            </label>
+            <label class="block col-span-2">
+              <span class="text-[#6B655B] block mb-1">顯示名稱</span>
+              <input id="offline-file-title" type="text" placeholder="例如：Visit Japan Web 入境 QR" class="w-full h-9 bg-white border border-[#DFD8CA] rounded-lg px-2.5 text-xs" />
+            </label>
+          </div>
+          <button onclick="saveOfflineLocalFile()" class="w-full py-2.5 rounded-xl bg-[#3A6653] text-white font-semibold text-xs cursor-pointer">存進手機離線保險箱</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fullscreen Offline File Viewer Modal (Images / QR / PDF) -->
+    <div id="viewer-modal" class="fixed inset-0 z-[60] bg-[#1F1E1C] hidden flex-col">
+      <div class="flex items-center justify-between gap-2 px-4 py-3 bg-[#1F1E1C] text-white border-b border-white/10 shrink-0">
+        <p id="viewer-title" class="text-xs font-semibold truncate"></p>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="viewer-ext-link" href="#" target="_blank" rel="noopener" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/15 text-white no-underline">新分頁開 ↗</a>
+          <button onclick="closeViewerModal()" class="text-xs px-3 py-1 rounded-lg bg-[#C24B38] text-white font-semibold cursor-pointer">關閉</button>
+        </div>
+      </div>
+      <div id="viewer-body" class="flex-1 overflow-auto flex items-center justify-center bg-[#2A2825] p-2"></div>
     </div>
 
     <!-- Add Expense Modal -->
@@ -297,6 +363,209 @@
 
     const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbws3SibMT4KIzLqdpYDbIJEWU2FCeN1DzcY_N3AhbdKE2XNwIwgsEWruYpB08g0ehUc/exec';
     function getApiUrl() { return localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL; }
+
+    // ---- ENCRYPTED OFFLINE VAULT (AES-256-GCM) + LOCAL PHONE VAULT (IndexedDB) ----
+    const VAULT_PASS_KEY = 'tokyo_nye_vault_pass_v1';
+    const vaultState = { unlocked: false, pass: '', docs: [], localDocs: [], error: '' };
+    let currentViewerBlobUrl = null;
+
+    async function decryptVaultArrayBuffer(encBuf, pass) {
+      const u8 = new Uint8Array(encBuf);
+      const salt = u8.slice(0, 16);
+      const iv = u8.slice(16, 28);
+      const ciphertext = u8.slice(28);
+      const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' },
+        keyMat,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+      );
+      return await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, ciphertext);
+    }
+
+    async function unlockVaultWithPass(pass, silent = false) {
+      try {
+        const res = await fetch('./vault/manifest.enc');
+        if (!res.ok) throw new Error('讀取加密清單失敗');
+        const encBuf = await res.arrayBuffer();
+        const plainBuf = await decryptVaultArrayBuffer(encBuf, pass);
+        const docs = JSON.parse(new TextDecoder().decode(plainBuf));
+        vaultState.unlocked = true;
+        vaultState.pass = pass;
+        vaultState.docs = docs;
+        vaultState.error = '';
+        if (!silent) {
+          const rem = document.getElementById('vault-remember')?.checked;
+          if (rem) localStorage.setItem(VAULT_PASS_KEY, pass);
+          closeVaultModal();
+          showToast(`已解鎖 ${docs.length} 份離線 PDF`, '離線可用');
+        }
+        render();
+        return true;
+      } catch (e) {
+        vaultState.unlocked = false;
+        if (!silent) showToast('密碼不正確或檔案尚未就緒', '錯誤');
+        return false;
+      }
+    }
+
+    function openVaultModal() {
+      const inp = document.getElementById('vault-pass-input');
+      if (inp) inp.value = '';
+      const m = document.getElementById('vault-pass-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      setTimeout(() => inp?.focus(), 60);
+    }
+    function closeVaultModal() {
+      const m = document.getElementById('vault-pass-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    async function submitVaultUnlock() {
+      const pass = (document.getElementById('vault-pass-input')?.value || '').trim();
+      if (!pass) { showToast('請輸入密碼', '提示'); return; }
+      await unlockVaultWithPass(pass, false);
+    }
+    function lockVault() {
+      localStorage.removeItem(VAULT_PASS_KEY);
+      vaultState.unlocked = false;
+      vaultState.pass = '';
+      vaultState.docs = [];
+      showToast('已鎖定離線文件庫', '安全');
+      render();
+    }
+
+    function openViewerWithBlob(blob, title) {
+      if (currentViewerBlobUrl) { URL.revokeObjectURL(currentViewerBlobUrl); currentViewerBlobUrl = null; }
+      currentViewerBlobUrl = URL.createObjectURL(blob);
+      document.getElementById('viewer-title').textContent = title || '離線文件';
+      const ext = document.getElementById('viewer-ext-link');
+      ext.href = currentViewerBlobUrl;
+      const body = document.getElementById('viewer-body');
+      if (blob.type && blob.type.startsWith('image/')) {
+        body.innerHTML = `<div class="bg-white p-2 rounded-xl shadow-lg max-w-full max-h-full overflow-auto"><img src="${currentViewerBlobUrl}" alt="${esc(title)}" class="max-w-full h-auto rounded-lg" /></div>`;
+      } else {
+        body.innerHTML = `<iframe src="${currentViewerBlobUrl}" class="w-full h-full bg-white rounded-lg border-0"></iframe>`;
+      }
+      const m = document.getElementById('viewer-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeViewerModal() {
+      const m = document.getElementById('viewer-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+      document.getElementById('viewer-body').innerHTML = '';
+      if (currentViewerBlobUrl) { URL.revokeObjectURL(currentViewerBlobUrl); currentViewerBlobUrl = null; }
+    }
+
+    async function openEncryptedVaultDoc(docId) {
+      if (!vaultState.unlocked) { openVaultModal(); return; }
+      const doc = vaultState.docs.find(d => d.id === docId);
+      if (!doc) return;
+      try {
+        const res = await fetch(`./${doc.file}`);
+        if (!res.ok) throw new Error('讀取失敗');
+        const encBuf = await res.arrayBuffer();
+        const plainBuf = await decryptVaultArrayBuffer(encBuf, vaultState.pass);
+        const blob = new Blob([plainBuf], { type: doc.mime || 'application/pdf' });
+        openViewerWithBlob(blob, doc.title);
+      } catch (e) {
+        showToast('離線解密失敗，請確認密碼', '錯誤');
+      }
+    }
+
+    // IndexedDB Local Phone Vault (for user's own VJW QR screenshots / insurance / photos)
+    function openLocalVaultDb() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return reject(new Error('No IndexedDB'));
+        const req = indexedDB.open('tokyo_nye_local_vault_v1', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function loadLocalVaultDocs() {
+      try {
+        const db = await openLocalVaultDb();
+        const tx = db.transaction('files', 'readonly');
+        const req = tx.objectStore('files').getAll();
+        req.onsuccess = () => {
+          vaultState.localDocs = (req.result || []).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          render();
+        };
+      } catch (e) {}
+    }
+    function openOfflineAddModal() {
+      document.getElementById('offline-file-leg').value = state.boardingLeg || 'both';
+      document.getElementById('offline-file-input').value = '';
+      document.getElementById('offline-file-title').value = '';
+      const m = document.getElementById('offline-add-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeOfflineAddModal() {
+      const m = document.getElementById('offline-add-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function onOfflineFilePicked(inp) {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const t = document.getElementById('offline-file-title');
+      if (t && !t.value.trim()) t.value = f.name.replace(/\.[^.]+$/, '');
+    }
+    async function saveOfflineLocalFile() {
+      const inp = document.getElementById('offline-file-input');
+      const f = inp.files && inp.files[0];
+      if (!f) { showToast('請先選一張照片或 PDF', '提示'); return; }
+      const title = (document.getElementById('offline-file-title')?.value || '').trim() || f.name;
+      const leg = document.getElementById('offline-file-leg')?.value || 'both';
+      try {
+        const buf = await f.arrayBuffer();
+        const rec = {
+          id: 'lfile_' + Date.now(),
+          title,
+          leg,
+          mime: f.type || 'application/octet-stream',
+          icon: (f.type || '').startsWith('image/') ? '🖼️' : '📄',
+          size: f.size,
+          data: buf,
+          createdAt: Date.now()
+        };
+        const db = await openLocalVaultDb();
+        await new Promise((res, rej) => {
+          const tx = db.transaction('files', 'readwrite');
+          tx.objectStore('files').put(rec);
+          tx.oncomplete = res;
+          tx.onerror = () => rej(tx.error);
+        });
+        closeOfflineAddModal();
+        showToast(`已存入手機離線保險箱：${title}`, '離線可用');
+        await loadLocalVaultDocs();
+      } catch (e) {
+        showToast('儲存失敗，檔案可能過大', '錯誤');
+      }
+    }
+    function openLocalVaultDoc(id) {
+      const rec = vaultState.localDocs.find(d => d.id === id);
+      if (!rec) return;
+      const blob = new Blob([rec.data], { type: rec.mime || 'application/octet-stream' });
+      openViewerWithBlob(blob, rec.title);
+    }
+    async function deleteLocalVaultDoc(id) {
+      try {
+        const db = await openLocalVaultDb();
+        await new Promise((res, rej) => {
+          const tx = db.transaction('files', 'readwrite');
+          tx.objectStore('files').delete(id);
+          tx.oncomplete = res;
+          tx.onerror = () => rej(tx.error);
+        });
+        showToast('已從手機離線保險箱移除', '本機');
+        await loadLocalVaultDocs();
+      } catch (e) {}
+    }
 
     const BOARDING_CONFIG = {
       outbound: {
@@ -1009,6 +1278,11 @@
       }
       const doneSteps = steps.filter(s => s.done).length, pct = steps.length ? Math.round((doneSteps / steps.length) * 100) : 0;
 
+      const allVaultDocs = vaultState.unlocked ? vaultState.docs : [];
+      const visibleVaultDocs = state.showAllDocs ? allVaultDocs : allVaultDocs.filter(d => d.leg === leg || d.leg === 'both');
+      const allLocalDocs = vaultState.localDocs || [];
+      const visibleLocalDocs = state.showAllDocs ? allLocalDocs : allLocalDocs.filter(d => d.leg === leg || d.leg === 'both');
+
       return `
         <div class="px-4 pt-3 space-y-3.5">
           <div class="flex items-center justify-between gap-2"><button onclick="toggleBoarding()" class="text-xs font-medium text-[#2E4A62] cursor-pointer">← 返回行程表</button><span class="text-[11px] text-[#8C8476]">✈ 登機小幫手</span></div>
@@ -1030,8 +1304,58 @@
             </div>
           </div>
           <section class="card-surface rounded-2xl p-3.5 space-y-2.5">
-            <div class="flex items-center justify-between gap-2"><div><h2 class="text-sm font-semibold">📂 隨身文件夾</h2><p class="text-[11px] text-[#6B655B]">自動同步試算表連結＋手動加存保單／備忘</p></div><button onclick="openDocModal()" class="shrink-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 新增</button></div>
-            <div class="flex justify-between text-[11px] text-[#6B655B]"><span>顯示：${state.showAllDocs?'全部':(leg==='outbound'?'去程＋通用':'回程＋通用')} (${docs.length})</span><button onclick="state.showAllDocs=!state.showAllDocs;render()" class="text-[#2E4A62] underline cursor-pointer">${state.showAllDocs?'只看本航段':'看全部'}</button></div>
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0"><h2 class="text-sm font-semibold">📂 隨身文件夾</h2><p class="text-[11px] text-[#6B655B]">離線加密 PDF ＋ 手機本機 QR 截圖 ＋ 雲端連結</p></div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button onclick="openOfflineAddModal()" class="text-[11px] px-2 py-1.5 rounded-lg bg-[#3A6653] text-white font-semibold cursor-pointer">＋ 存離線</button>
+                <button onclick="openDocModal()" class="text-[11px] px-2 py-1.5 rounded-lg bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 連結</button>
+              </div>
+            </div>
+
+            <!-- AES-256 Encrypted Offline Vault -->
+            <div class="rounded-xl p-2.5 border ${vaultState.unlocked?'bg-[#EEF5F1] border-[#C5DDD0]':'bg-[#FFF9EE] border-[#E8D5B5]'} space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold ${vaultState.unlocked?'text-[#2F5B48]':'text-[#8F5614]'}">${vaultState.unlocked ? `🔓 離線加密文件庫已解鎖 (${visibleVaultDocs.length})` : '🔒 離線加密文件庫（6 份機票／住宿／役男 PDF）'}</span>
+                ${vaultState.unlocked
+                  ? `<button onclick="lockVault()" class="text-[10px] px-2 py-0.5 rounded bg-white border border-[#C5DDD0] text-[#5E584F] cursor-pointer">🔒 鎖定</button>`
+                  : `<button onclick="openVaultModal()" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#B87424] text-white font-semibold cursor-pointer">輸入密碼解鎖</button>`
+                }
+              </div>
+              ${vaultState.unlocked ? `
+                <div class="space-y-1.5">
+                  ${visibleVaultDocs.map(v => `
+                    <div class="p-2 rounded-lg bg-white border border-[#D8EAE0] flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-sm">${v.icon || '📄'}</span>
+                        <div class="min-w-0"><p class="text-xs font-semibold truncate">${esc(v.title)}</p><p class="text-[10px] text-[#6B655B] truncate">${esc(v.sub)}</p></div>
+                      </div>
+                      <button onclick="openEncryptedVaultDoc('${esc(v.id)}')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-[#3A6653] text-white font-medium cursor-pointer">離線開啟 ↗</button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `<p class="text-[11px] text-[#8F5614]">輸入一次密碼後就會記在這支手機上，沒網路／飛航模式也能 0.1 秒直接打開。</p>`}
+            </div>
+
+            <!-- Local Phone IndexedDB Offline Files (VJW QR / Photos) -->
+            ${visibleLocalDocs.length ? `
+              <div class="space-y-1.5">
+                <p class="text-[11px] font-semibold text-[#2F5B48]">📱 手機本機離線截圖／檔案 (${visibleLocalDocs.length})</p>
+                ${visibleLocalDocs.map(ld => `
+                  <div class="p-2.5 rounded-xl bg-[#F4F9F6] border border-[#C5DDD0] flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="text-base">${ld.icon || '🖼️'}</span>
+                      <div class="min-w-0"><p class="text-xs font-semibold truncate">${esc(ld.title)}</p><p class="text-[10px] text-[#6B655B]">本機離線儲存・${Math.max(1, Math.round((ld.size||0)/1024))} KB</p></div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button onclick="openLocalVaultDoc('${esc(ld.id)}')" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#3A6653] text-white font-medium cursor-pointer">離線開啟 ↗</button>
+                      <button onclick="deleteLocalVaultDoc('${esc(ld.id)}')" class="text-xs text-[#9A9285] px-1 cursor-pointer">×</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            <div class="flex justify-between text-[11px] text-[#6B655B] pt-1"><span>雲端／線上連結：${state.showAllDocs?'全部':(leg==='outbound'?'去程＋通用':'回程＋通用')} (${docs.length})</span><button onclick="state.showAllDocs=!state.showAllDocs;render()" class="text-[#2E4A62] underline cursor-pointer">${state.showAllDocs?'只看本航段':'看全部'}</button></div>
             <div class="space-y-2">${docs.map(d => `<div class="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#EAE4D7] space-y-2"><div class="flex items-start justify-between gap-2"><div class="flex items-start gap-2 min-w-0"><span class="text-base leading-none mt-0.5">${d.icon||'📄'}</span><div class="min-w-0"><p class="text-xs font-semibold leading-snug break-words">${esc(d.title)}</p><p class="text-[11px] text-[#6B655B] mt-0.5 break-words">${esc(d.sub)}</p></div></div><div class="flex items-center gap-1 shrink-0">${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#2E4A62] text-white font-medium no-underline">${esc(d.btnLabel||'開啟 ↗')}</a>`:'<span class="text-[10px] px-2 py-1 rounded bg-[#EAE4D7] text-[#6B655B]">備忘</span>'}${d.custom?`<button onclick="deleteCustomDoc('${esc(d.id)}')" class="text-xs text-[#9A9285] px-1 cursor-pointer">×</button>`:''}</div></div>${(d.extraLinks && d.extraLinks.length)?`<div class="flex flex-wrap gap-1.5 pl-6">${d.extraLinks.map(el=>`<a href="${esc(el.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-white border border-[#DFD8CA] text-[#2E4A62] font-medium no-underline">${esc(el.label)} ↗</a>`).join('')}</div>`:''}</div>`).join('')}</div>
           </section>
           <section class="card-surface rounded-2xl p-3.5 space-y-2.5">
@@ -1539,6 +1863,9 @@
 
     render();
     syncFromSheet(false);
+    loadLocalVaultDocs();
+    const savedVaultPass = localStorage.getItem(VAULT_PASS_KEY);
+    if (savedVaultPass) unlockVaultWithPass(savedVaultPass, true);
   </script>
 </body>
 </html>
