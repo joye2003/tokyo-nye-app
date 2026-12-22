@@ -1,9 +1,11 @@
-const CACHE_NAME = 'tokyo-nye-pwa-v5.3';
+const CACHE_NAME = 'tokyo-nye-pwa-v5.4';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './icon.svg',
+  './apple-touch-icon.png',
+  './icon-192.png',
+  './icon-512.png',
   './vault/manifest.enc',
   './vault/doc_1.enc',
   './vault/doc_2.enc',
