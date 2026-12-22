@@ -14,6 +14,7 @@
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -122,7 +123,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.0</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.1</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
@@ -436,25 +437,83 @@
       render();
     }
 
-    function openViewerWithBlob(blob, title) {
+    let currentViewerPdfBytes = null;
+    async function renderPdfWithPdfJs(pdfBytes, title, password = undefined) {
+      const body = document.getElementById('viewer-body');
+      body.innerHTML = '<div class="text-xs text-[#C8BFB0] py-8">正在開啟 PDF...</div>';
+      try {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+        const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0), password });
+        const pdfDoc = await loadingTask.promise;
+        body.innerHTML = '<div id="pdf-pages-wrap" class="w-full max-w-[440px] space-y-2.5 py-2 self-start"></div>';
+        const wrap = document.getElementById('pdf-pages-wrap');
+        const targetW = Math.min(420, window.innerWidth - 20);
+        const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+        for (let p = 1; p <= pdfDoc.numPages; p++) {
+          const page = await pdfDoc.getPage(p);
+          const vp1 = page.getViewport({ scale: 1 });
+          const cssScale = targetW / vp1.width;
+          const vp = page.getViewport({ scale: cssScale * dpr });
+          const canvas = document.createElement('canvas');
+          canvas.width = vp.width;
+          canvas.height = vp.height;
+          canvas.style.width = `${Math.round(vp1.width * cssScale)}px`;
+          canvas.style.height = `${Math.round(vp1.height * cssScale)}px`;
+          canvas.className = 'bg-white rounded-lg shadow-md mx-auto block';
+          wrap.appendChild(canvas);
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+        }
+      } catch (err) {
+        if (err && (err.name === 'PasswordException' || String(err.message || '').includes('password'))) {
+          const wrong = err.code === 2;
+          body.innerHTML = `
+            <div class="w-full max-w-[360px] bg-[#F6F3EC] text-[#1F1E1C] rounded-2xl p-4 shadow-xl space-y-3">
+              <div>
+                <h4 class="text-sm font-semibold">🔒 此 PDF 本身設有密碼</h4>
+                <p class="text-xs text-[#6B655B] mt-0.5">${wrong ? '<span class="text-[#C24B38] font-semibold">密碼不正確，請再試一次。</span>' : '請輸入原文件密碼（例如身分證字號或核准單密碼）'}</p>
+              </div>
+              <input id="pdf-inner-pass" type="password" autocomplete="off" placeholder="輸入 PDF 密碼" onkeydown="if(event.key==='Enter')submitInnerPdfPass('${esc(title)}')" class="w-full h-10 bg-white border border-[#DFD8CA] rounded-xl px-3 text-sm" />
+              <div class="flex gap-2">
+                <button onclick="submitInnerPdfPass('${esc(title)}')" class="flex-1 py-2.5 rounded-xl bg-[#2E4A62] text-white text-xs font-semibold cursor-pointer">解鎖閱讀</button>
+                <a href="${currentViewerBlobUrl}" download="${esc(title)}.pdf" class="px-3 py-2.5 rounded-xl bg-white border border-[#DFD8CA] text-[#4A463F] text-xs font-medium no-underline">下載</a>
+              </div>
+            </div>
+          `;
+          setTimeout(() => document.getElementById('pdf-inner-pass')?.focus(), 60);
+        } else {
+          body.innerHTML = `<iframe src="${currentViewerBlobUrl}" class="w-full h-full bg-white rounded-lg border-0"></iframe>`;
+        }
+      }
+    }
+    function submitInnerPdfPass(title) {
+      const p = document.getElementById('pdf-inner-pass')?.value || '';
+      if (currentViewerPdfBytes) renderPdfWithPdfJs(currentViewerPdfBytes, title, p);
+    }
+    async function openViewerWithBlob(blob, title) {
       if (currentViewerBlobUrl) { URL.revokeObjectURL(currentViewerBlobUrl); currentViewerBlobUrl = null; }
       currentViewerBlobUrl = URL.createObjectURL(blob);
       document.getElementById('viewer-title').textContent = title || '離線文件';
       const ext = document.getElementById('viewer-ext-link');
       ext.href = currentViewerBlobUrl;
       const body = document.getElementById('viewer-body');
-      if (blob.type && blob.type.startsWith('image/')) {
-        body.innerHTML = `<div class="bg-white p-2 rounded-xl shadow-lg max-w-full max-h-full overflow-auto"><img src="${currentViewerBlobUrl}" alt="${esc(title)}" class="max-w-full h-auto rounded-lg" /></div>`;
-      } else {
-        body.innerHTML = `<iframe src="${currentViewerBlobUrl}" class="w-full h-full bg-white rounded-lg border-0"></iframe>`;
-      }
       const m = document.getElementById('viewer-modal');
       m.classList.remove('hidden'); m.classList.add('flex');
+      if (blob.type && blob.type.startsWith('image/')) {
+        currentViewerPdfBytes = null;
+        body.innerHTML = `<div class="bg-white p-2 rounded-xl shadow-lg max-w-full max-h-full overflow-auto"><img src="${currentViewerBlobUrl}" alt="${esc(title)}" class="max-w-full h-auto rounded-lg" /></div>`;
+      } else if (typeof pdfjsLib !== 'undefined' && (blob.type === 'application/pdf' || (title || '').includes('PDF'))) {
+        currentViewerPdfBytes = new Uint8Array(await blob.arrayBuffer());
+        await renderPdfWithPdfJs(currentViewerPdfBytes, title);
+      } else {
+        currentViewerPdfBytes = null;
+        body.innerHTML = `<iframe src="${currentViewerBlobUrl}" class="w-full h-full bg-white rounded-lg border-0"></iframe>`;
+      }
     }
     function closeViewerModal() {
       const m = document.getElementById('viewer-modal');
       m.classList.add('hidden'); m.classList.remove('flex');
       document.getElementById('viewer-body').innerHTML = '';
+      currentViewerPdfBytes = null;
       if (currentViewerBlobUrl) { URL.revokeObjectURL(currentViewerBlobUrl); currentViewerBlobUrl = null; }
     }
 
@@ -1315,7 +1374,7 @@
             <!-- AES-256 Encrypted Offline Vault -->
             <div class="rounded-xl p-2.5 border ${vaultState.unlocked?'bg-[#EEF5F1] border-[#C5DDD0]':'bg-[#FFF9EE] border-[#E8D5B5]'} space-y-2">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-semibold ${vaultState.unlocked?'text-[#2F5B48]':'text-[#8F5614]'}">${vaultState.unlocked ? `🔓 離線加密文件庫已解鎖 (${visibleVaultDocs.length})` : '🔒 離線加密文件庫（6 份機票／住宿／役男 PDF）'}</span>
+                <span class="text-[11px] font-semibold ${vaultState.unlocked?'text-[#2F5B48]':'text-[#8F5614]'}">${vaultState.unlocked ? `🔓 離線加密文件庫已解鎖 (${visibleVaultDocs.length})` : '🔒 離線加密文件庫（7 份 VJW QR／機票／住宿／役男）'}</span>
                 ${vaultState.unlocked
                   ? `<button onclick="lockVault()" class="text-[10px] px-2 py-0.5 rounded bg-white border border-[#C5DDD0] text-[#5E584F] cursor-pointer">🔒 鎖定</button>`
                   : `<button onclick="openVaultModal()" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#B87424] text-white font-semibold cursor-pointer">輸入密碼解鎖</button>`

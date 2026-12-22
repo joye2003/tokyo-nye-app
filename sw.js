@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tokyo-nye-pwa-v5.0';
+const CACHE_NAME = 'tokyo-nye-pwa-v5.1';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -10,7 +10,10 @@ const STATIC_ASSETS = [
   './vault/doc_3.enc',
   './vault/doc_4.enc',
   './vault/doc_5.enc',
-  './vault/doc_6.enc'
+  './vault/doc_6.enc',
+  './vault/doc_7.enc',
+  'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js',
+  'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
 ];
 
 self.addEventListener('install', (event) => {
