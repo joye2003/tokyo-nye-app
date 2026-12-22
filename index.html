@@ -123,18 +123,25 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.4</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.5</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
         </div>
         <input id="api-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full h-10 bg-white border border-[#DFD8CA] rounded-xl px-3 text-xs font-mono" />
+        <div class="pt-1 border-t border-[#EAE4D7] space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-[#1F1E1C]">📷 Gemini API Key（拍照自動記帳用，只存本機）</span>
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-[11px] text-[#2E4A62] underline">免費申請 ↗</a>
+          </div>
+          <input id="gemini-key-input" type="password" placeholder="選填：AIza...（不填仍可拍照存收據＋手動填金額）" class="w-full h-10 bg-white border border-[#DFD8CA] rounded-xl px-3 text-xs font-mono" />
+        </div>
         <div class="flex gap-2">
-          <button onclick="saveApiUrl()" class="flex-1 py-2.5 rounded-xl bg-[#2E4A62] text-white font-semibold text-xs cursor-pointer">儲存並立即同步</button>
+          <button onclick="saveApiUrl()" class="flex-1 py-2.5 rounded-xl bg-[#2E4A62] text-white font-semibold text-xs cursor-pointer">儲存設定並同步</button>
           <button onclick="clearApiUrl()" class="px-3 py-2.5 rounded-xl bg-white border border-[#DFD8CA] text-[#6B655B] text-xs cursor-pointer">清除</button>
         </div>
         <p class="text-[11px] text-[#6B655B] leading-relaxed">
-          設定後每次打開自動從試算表拉取最新資料；打勾、蓋章「去過」與「＋ 記一筆」會即時寫回試算表（含列號位移防呆）。
+          設定只存在你的手機裡（不會公開到 GitHub）。打勾、蓋章「去過」與記帳會即時雙向寫回試算表。
         </p>
       </div>
     </div>
@@ -242,15 +249,31 @@
       <div id="viewer-body" class="flex-1 overflow-auto flex items-center justify-center bg-[#2A2825] p-2"></div>
     </div>
 
+    <!-- Hidden Receipt Camera Input -->
+    <input id="receipt-cam-input" type="file" accept="image/*" capture="environment" onchange="onReceiptPhotoPicked(this)" class="hidden" />
+
     <!-- Add Expense Modal -->
     <div id="expense-modal" class="fixed inset-0 z-50 bg-black/40 hidden items-end justify-center">
-      <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl">
+      <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl max-h-[88vh] overflow-y-auto">
         <div class="flex items-center justify-between mb-3">
           <div>
             <h3 id="exp-modal-title" class="text-sm font-semibold text-[#1F1E1C]">快速記一筆（日本現場記帳）</h3>
             <p id="exp-modal-sub" class="text-xs text-[#6B655B]">寫入「日本現場記帳」分頁，自動依試算表匯率換算台幣</p>
           </div>
           <button onclick="closeExpenseModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
+        </div>
+        <div id="exp-photo-wrap" class="hidden mb-2.5 p-2 rounded-xl bg-white border border-[#DFD8CA] flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img id="exp-photo-thumb" src="" alt="收據縮圖" class="w-12 h-12 object-cover rounded-lg border border-[#E5DFD3] shrink-0" />
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-[#2F5B48]">🧾 已附收據照片</p>
+              <p id="exp-photo-status" class="text-[11px] text-[#6B655B] truncate">儲存時將一併存在手機離線查看</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="startReceiptScan()" class="text-[11px] px-2 py-1 rounded-lg bg-[#EEF3F6] text-[#2E4A62] font-medium cursor-pointer">重拍</button>
+            <button type="button" onclick="clearPendingReceipt()" class="text-xs px-1.5 py-1 text-[#9A9285] cursor-pointer">×</button>
+          </div>
         </div>
         <div class="space-y-2.5 text-xs">
           <div class="grid grid-cols-2 gap-2">
@@ -537,18 +560,66 @@
       }
     }
 
-    // IndexedDB Local Phone Vault (for user's own VJW QR screenshots / insurance / photos)
+    // IndexedDB Local Phone Vault (for VJW QR / photos + receipt photos)
+    const GEMINI_KEY_STORAGE = 'tokyo_nye_gemini_key_v1';
+    function getGeminiKey() { return localStorage.getItem(GEMINI_KEY_STORAGE) || ''; }
+    const receiptCache = {}; // key -> { id, mime, data, createdAt }
+
     function openLocalVaultDb() {
       return new Promise((resolve, reject) => {
         if (!('indexedDB' in window)) return reject(new Error('No IndexedDB'));
-        const req = indexedDB.open('tokyo_nye_local_vault_v1', 1);
+        const req = indexedDB.open('tokyo_nye_local_vault_v1', 2);
         req.onupgradeneeded = () => {
           const db = req.result;
           if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('receipts')) db.createObjectStore('receipts', { keyPath: 'id' });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
+    }
+    function normalizeExpDate(d) {
+      const s = String(d || '').trim();
+      if (!s || s.includes('行前')) return '行前';
+      const m = s.match(/(?:202[67][\/-])?(\d{1,2})[\/-](\d{1,2})/);
+      if (m) return `${Number(m[1])}/${Number(m[2])}`;
+      return s.split(' ')[0];
+    }
+    function makeReceiptKey(date, item) {
+      return `${normalizeExpDate(date)}__${String(item || '').trim()}`;
+    }
+    async function loadReceiptsMap() {
+      try {
+        const db = await openLocalVaultDb();
+        const tx = db.transaction('receipts', 'readonly');
+        const req = tx.objectStore('receipts').getAll();
+        req.onsuccess = () => {
+          (req.result || []).forEach(r => { receiptCache[r.id] = r; });
+          render();
+        };
+      } catch (e) {}
+    }
+    async function saveReceiptPhoto(date, item, blob) {
+      if (!blob) return;
+      try {
+        const id = makeReceiptKey(date, item);
+        const buf = await blob.arrayBuffer();
+        const rec = { id, mime: blob.type || 'image/jpeg', data: buf, createdAt: Date.now() };
+        receiptCache[id] = rec;
+        const db = await openLocalVaultDb();
+        await new Promise((res, rej) => {
+          const tx = db.transaction('receipts', 'readwrite');
+          tx.objectStore('receipts').put(rec);
+          tx.oncomplete = res;
+          tx.onerror = () => rej(tx.error);
+        });
+      } catch (e) {}
+    }
+    function openReceiptPhoto(date, item) {
+      const rec = receiptCache[makeReceiptKey(date, item)];
+      if (!rec) { showToast('此筆尚無收據照片', '提示'); return; }
+      const blob = new Blob([rec.data], { type: rec.mime || 'image/jpeg' });
+      openViewerWithBlob(blob, `收據｜${item}`);
     }
     async function loadLocalVaultDocs() {
       try {
@@ -743,7 +814,9 @@
       ['五反田', 35.6264, 139.7234, '五反田'],
       ['羽田', 35.5494, 139.7798, '羽田機場'],
       ['成田', 35.7720, 140.3929, '成田機場'],
-      ['桃園蘆竹', 25.0450, 121.2920, '台灣']
+      ['桃園蘆竹', 25.0450, 121.2920, '台灣'],
+      ['世新大學', 24.9888, 121.5436, '台北文山'],
+      ['世新', 24.9888, 121.5436, '台北文山']
     ];
 
     function findLoc(primary, fallback = '') {
@@ -977,6 +1050,9 @@
       exploreView: 'list',
       listSub: 'prep',
       listOnlyPending: false,
+      expDayFilter: 'ALL',
+      expNewestFirst: true,
+      expCollapsed: {},
       expSub: 'overview',
       promoFilter: 'all'
     };
@@ -1802,27 +1878,132 @@
       `;
     }
 
-    // ---- TAB 4: EXPENSES ----
+    // ---- TAB 4: EXPENSES (GROUPED BY DAY + RECEIPT PHOTO + EDIT) ----
+    const EXP_DAY_META = [
+      { key: '1/9', badge: 'Day 10', label: '1/9 (六)' },
+      { key: '1/8', badge: 'Day 9', label: '1/8 (五)' },
+      { key: '1/7', badge: 'Day 8', label: '1/7 (四)' },
+      { key: '1/6', badge: 'Day 7', label: '1/6 (三)' },
+      { key: '1/5', badge: 'Day 6', label: '1/5 (二)' },
+      { key: '1/4', badge: 'Day 5', label: '1/4 (一)' },
+      { key: '1/3', badge: 'Day 4', label: '1/3 (日)' },
+      { key: '1/2', badge: 'Day 3', label: '1/2 (六)' },
+      { key: '1/1', badge: 'Day 2', label: '1/1 (五)' },
+      { key: '12/31', badge: 'Day 1', label: '12/31 (四)' },
+      { key: '行前', badge: '行前', label: '台灣預購' }
+    ];
+    function toggleExpDay(key) { state.expCollapsed[key] = !state.expCollapsed[key]; render(); }
+
     function renderExpenses() {
       const rate = TRIP.rate || 0.2075, preRows = TRIP.expenses.slice(1), preTotal = Number(TRIP.expenses[0]?.twd || 0);
-      const onsite = (TRIP.onsiteExpenses || []).map(e => ({ ...e, twd: (typeof e.twd === 'number' && !Number.isNaN(e.twd)) ? e.twd : (e.currency === 'JPY' ? Math.round(e.orig * rate) : Math.round(e.orig)) }));
+      const onsite = (TRIP.onsiteExpenses || []).map((e, idx) => ({
+        ...e,
+        _idx: idx,
+        normDate: normalizeExpDate(e.date),
+        twd: (typeof e.twd === 'number' && !Number.isNaN(e.twd)) ? e.twd : (e.currency === 'JPY' ? Math.round(e.orig * rate) : Math.round(e.orig))
+      }));
       const onsiteTotal = onsite.reduce((s, e) => s + e.twd, 0), grandTotal = preTotal + onsiteTotal;
       const cats = ['餐飲', '購物', '交通', '體驗', '其他'];
       const catTotals = cats.map(c => ({ cat: c, twd: onsite.filter(e => e.cat === c).reduce((s, e) => s + e.twd, 0) })).filter(x => x.twd > 0);
-      const dailyMap = {}; onsite.forEach(e => { dailyMap[e.date] = (dailyMap[e.date] || 0) + e.twd; });
+
+      const knownKeys = EXP_DAY_META.map(d => d.key);
+      const extraKeys = [...new Set(onsite.map(e => e.normDate).filter(d => !knownKeys.includes(d)))];
+      const baseDays = state.expNewestFirst ? [...EXP_DAY_META] : [...EXP_DAY_META].reverse();
+      const allDays = [...baseDays, ...extraKeys.map(k => ({ key: k, badge: '其他', label: k }))];
+      const activeGroups = allDays.map(d => {
+        const rows = onsite.filter(e => e.normDate === d.key);
+        const twdSum = rows.reduce((s, r) => s + r.twd, 0);
+        const jpySum = rows.filter(r => r.currency === 'JPY').reduce((s, r) => s + Number(r.orig || 0), 0);
+        return { ...d, rows, twdSum, jpySum };
+      }).filter(g => g.rows.length > 0);
 
       let bodyHtml = '';
       if (state.expSub === 'overview') {
-        bodyHtml = `<div class="card-surface rounded-2xl p-3.5 space-y-3"><div class="flex justify-between"><h3 class="text-xs font-semibold">日本現場花費分類</h3><span class="text-[11px] text-[#8C8476]">1 JPY = NT$${rate}</span></div>${catTotals.length ? catTotals.map(c => { const p = onsiteTotal ? Math.round((c.twd/onsiteTotal)*100) : 0; return `<div><div class="flex justify-between text-xs mb-1"><span>${c.cat}</span><span class="font-mono font-semibold">NT$${fmtNum(c.twd)} (${p}%)</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#2E4A62]" style="width:${p}%"></div></div></div>`; }).join('') : '<p class="text-xs text-[#8C8476]">尚無日本現場記帳資料，點「＋ 記一筆」或請 AI 寫入「日本現場記帳」分頁即可統計。</p>'}</div>${Object.keys(dailyMap).length ? `<div class="card-surface rounded-2xl p-3.5 space-y-2"><h3 class="text-xs font-semibold">日本每日花費小計</h3>${Object.entries(dailyMap).map(([d, t]) => `<div class="flex justify-between text-xs py-1.5 border-b border-[#F2EFE8] last:border-0"><span>${esc(d)}</span><span class="font-mono font-semibold text-[#C24B38]">NT$${fmtNum(t)}</span></div>`).join('')}</div>` : ''}`;
+        bodyHtml = `
+          <div class="card-surface rounded-2xl p-3.5 space-y-3">
+            <div class="flex justify-between"><h3 class="text-xs font-semibold">日本現場花費分類</h3><span class="text-[11px] text-[#8C8476]">1 JPY = NT$${rate}</span></div>
+            ${catTotals.length ? catTotals.map(c => { const p = onsiteTotal ? Math.round((c.twd/onsiteTotal)*100) : 0; return `<div><div class="flex justify-between text-xs mb-1"><span>${c.cat}</span><span class="font-mono font-semibold">NT$${fmtNum(c.twd)} (${p}%)</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#2E4A62]" style="width:${p}%"></div></div></div>`; }).join('') : '<p class="text-xs text-[#8C8476]">尚無日本現場記帳資料，點「📷 拍照記帳」或「＋ 記一筆」即可統計。</p>'}
+          </div>
+          ${activeGroups.length ? `
+            <div class="card-surface rounded-2xl p-3.5 space-y-2">
+              <h3 class="text-xs font-semibold">每日花費小計（點任一天看明細）</h3>
+              ${activeGroups.map(g => {
+                const p = onsiteTotal ? Math.round((g.twdSum / onsiteTotal) * 100) : 0;
+                return `<div onclick="state.expSub='onsite';state.expDayFilter='${esc(g.key)}';render()" class="py-1 cursor-pointer"><div class="flex justify-between text-xs mb-1"><span><b class="text-[#2E4A62] mr-1">${esc(g.badge)}</b>${esc(g.label)} (${g.rows.length})</span><span class="font-mono font-semibold text-[#C24B38]">NT$${fmtNum(g.twdSum)}</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#C24B38]" style="width:${p}%"></div></div></div>`;
+              }).join('')}
+            </div>
+          ` : ''}
+        `;
       } else if (state.expSub === 'pretrip') {
         bodyHtml = `<div class="space-y-2">${preRows.map(e => `<div class="card-surface rounded-2xl p-3"><div class="flex justify-between gap-2"><p class="text-xs font-semibold">${esc(e.item)}</p><div class="text-right shrink-0"><p class="text-xs font-mono font-bold">NT$${fmtNum(e.twd)}</p>${e.currency==='JPY'?`<p class="text-[11px] font-mono text-[#6B655B]">¥${fmtNum(e.orig)}</p>`:''}</div></div><div class="mt-1">${statusBadge(e.status)}</div>${e.note?`<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed">${esc(e.note)}</p>`:''}</div>`).join('')}</div>`;
       } else if (state.expSub === 'onsite') {
-        bodyHtml = `<div class="space-y-2">${onsite.length ? onsite.map((e, idx) => `<div class="card-surface rounded-2xl p-3"><div class="flex justify-between gap-2"><div class="min-w-0"><div class="flex gap-1.5"><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#EEF3F6] text-[#2E4A62]">${esc(e.date)}</span><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332]">${esc(e.cat)}</span></div><p class="text-xs font-semibold mt-1">${esc(e.item)}</p></div><div class="flex items-start gap-2 shrink-0"><div class="text-right"><p class="text-xs font-mono font-bold text-[#C24B38]">NT$${fmtNum(e.twd)}</p>${e.currency==='JPY'?`<p class="text-[11px] font-mono text-[#6B655B]">¥${fmtNum(e.orig)}</p>`:''}</div><button onclick="deleteOnsite(${idx})" class="text-xs text-[#9A9285] hover:text-[#C24B38] px-1 cursor-pointer">×</button></div></div><p class="text-[11px] text-[#6B655B] mt-1.5">${esc(e.pay)}${e.note?'・'+esc(e.note):''}</p></div>`).join('') : '<div class="card-surface rounded-2xl p-4 text-center text-xs text-[#8C8476]">尚無現場記帳項目</div>'}</div>`;
+        const visibleGroups = state.expDayFilter === 'ALL' ? activeGroups : activeGroups.filter(g => g.key === state.expDayFilter);
+        bodyHtml = activeGroups.length ? `
+          <div class="space-y-2.5">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button onclick="state.expDayFilter='ALL';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter==='ALL'?'bg-[#1F1E1C] text-white border-[#1F1E1C] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">全部 (${onsite.length})</button>
+              ${activeGroups.map(g => `<button onclick="state.expDayFilter='${esc(g.key)}';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter===g.key?'bg-[#C24B38] text-white border-[#C24B38] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(g.badge)}・${esc(g.key)} (${g.rows.length})</button>`).join('')}
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-[#6B655B] px-0.5">
+              <span>依日期分區（共 ${activeGroups.length} 天有記帳）</span>
+              <button onclick="state.expNewestFirst=!state.expNewestFirst;render()" class="text-[#2E4A62] font-medium underline cursor-pointer">${state.expNewestFirst ? '⇅ 最新日期在上' : '⇅ 第 1 天排到最後'}</button>
+            </div>
+            ${visibleGroups.map(g => {
+              const c = Boolean(state.expCollapsed[g.key]);
+              return `
+                <section class="card-surface rounded-2xl overflow-hidden shadow-xs">
+                  <div onclick="toggleExpDay('${esc(g.key)}')" class="px-3.5 py-2.5 bg-[#FAF7F0] border-b ${c ? 'border-transparent' : 'border-[#EAE4D7]'} flex items-center justify-between gap-2 cursor-pointer">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="px-2 py-0.5 rounded-md bg-[#2E4A62] text-white text-[10px] font-bold shrink-0">${esc(g.badge)}</span>
+                      <p class="text-xs font-semibold text-[#1F1E1C] truncate">${esc(g.label)} <span class="text-[11px] font-normal text-[#8C8476]">(${g.rows.length} 筆)</span></p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <div class="text-right">
+                        <p class="text-xs font-mono font-bold text-[#C24B38]">NT$${fmtNum(g.twdSum)}</p>
+                        ${g.jpySum > 0 ? `<p class="text-[10px] font-mono text-[#6B655B]">¥${fmtNum(g.jpySum)}</p>` : ''}
+                      </div>
+                      <button onclick="event.stopPropagation();openExpenseModal('${esc(g.key)}')" class="text-[11px] px-2 py-1 rounded-lg bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記這天</button>
+                      <span class="text-[11px] text-[#8C8476]">${c ? '▼' : '▲'}</span>
+                    </div>
+                  </div>
+                  ${!c ? `
+                    <div class="divide-y divide-[#F2EFE8]">
+                      ${g.rows.map(e => {
+                        const hasPhoto = Boolean(receiptCache[makeReceiptKey(e.date, e.item)]);
+                        return `
+                          <div class="px-3.5 py-2.5 flex items-start justify-between gap-2 bg-white">
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332] font-medium">${esc(e.cat)}</span>
+                                <span class="text-[11px] text-[#6B655B] truncate">${esc(e.pay)}</span>
+                                ${hasPhoto ? `<button onclick="openReceiptPhoto('${esc(e.date)}','${esc(e.item)}')" class="text-[10px] px-1.5 py-0.5 rounded bg-[#EEF5F1] border border-[#C5DDD0] text-[#2F5B48] font-semibold cursor-pointer">🧾 收據</button>` : ''}
+                              </div>
+                              <p class="text-xs font-semibold text-[#1F1E1C] mt-1 leading-snug break-words">${esc(e.item)}</p>
+                              ${e.note ? `<p class="text-[11px] text-[#8C8476] mt-0.5 break-words">${esc(e.note)}</p>` : ''}
+                            </div>
+                            <div class="flex items-start gap-1.5 shrink-0">
+                              <div class="text-right">
+                                <p class="text-xs font-mono font-bold text-[#1F1E1C]">NT$${fmtNum(e.twd)}</p>
+                                ${e.currency==='JPY'?`<p class="text-[11px] font-mono text-[#6B655B]">¥${fmtNum(e.orig)}</p>`:''}
+                              </div>
+                              <button onclick="editOnsite(${e._idx})" title="改價／編輯" class="text-[11px] text-[#2E4A62] hover:text-[#1F1E1C] px-1 cursor-pointer">✎</button>
+                              <button onclick="deleteOnsite(${e._idx})" title="刪除" class="text-xs text-[#9A9285] hover:text-[#C24B38] px-1 cursor-pointer">×</button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                </section>
+              `;
+            }).join('')}
+          </div>
+        ` : '<div class="card-surface rounded-2xl p-4 text-center text-xs text-[#8C8476]">尚無現場記帳項目，點上方「📷 拍照記帳」或「＋ 記一筆」開始記錄！</div>';
       } else {
         bodyHtml = `<div class="card-surface rounded-2xl p-3.5 space-y-2"><h3 class="text-xs font-semibold">湘南預算＆未計入項目（費用記錄 H:L）</h3>${TRIP.shonan.filter(s=>s.item).map(s=>{const nj=typeof s.jpy==='number'&&!Number.isNaN(s.jpy),nt=typeof s.twd==='number'&&!Number.isNaN(s.twd);if(!nj&&!nt)return `<div class="pt-2 pb-0.5 text-[11px] font-bold text-[#C24B38] border-t border-[#E5DFD3] mt-1">${esc(s.item)}</div>`;return `<div class="flex justify-between gap-2 py-1.5 border-b border-[#F2EFE8] last:border-0"><div class="min-w-0"><p class="text-xs font-medium">${esc(s.item)}</p><p class="text-[11px] text-[#6B655B]">${esc(s.detail)}</p></div><div class="text-right shrink-0 font-mono text-xs">${nj?`<p class="font-semibold">${s.item.includes('匯率')?s.jpy:'¥'+fmtNum(s.jpy)}</p>`:''}${nt?`<p class="text-[11px] text-[#6B655B]">NT$${fmtNum(s.twd)}</p>`:''}</div></div>`;}).join('')}</div>`;
       }
 
-      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start"><div><p class="text-[11px] text-[#C8BFB0]">累計總花費（行前＋日本現場）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><button onclick="openExpenseModal()" class="text-xs px-3 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">行前預定</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal)}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場記帳</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteTotal)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">湘南預算</button></div>${bodyHtml}</div>`;
+      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">累計總花費（行前＋日本現場）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">行前預定</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal)}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場記帳</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteTotal)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">湘南預算</button></div>${bodyHtml}</div>`;
     }
 
     // ---- TAB 5: PROMOS ----
@@ -1832,14 +2013,28 @@
     }
 
     // ---- Modals & CRUD ----
-    function openSettingsModal() { document.getElementById('api-url-input').value = getApiUrl(); const m = document.getElementById('settings-modal'); m.classList.remove('hidden'); m.classList.add('flex'); }
+    function openSettingsModal() {
+      document.getElementById('api-url-input').value = getApiUrl();
+      const gk = document.getElementById('gemini-key-input');
+      if (gk) gk.value = getGeminiKey();
+      const m = document.getElementById('settings-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
     function closeSettingsModal() { const m = document.getElementById('settings-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     function saveApiUrl() {
       const v = document.getElementById('api-url-input').value.trim();
       if (!v.startsWith('https://script.google.com/')) { showToast('請貼上正確的 Apps Script 網址 (/exec)', '錯誤'); return; }
-      localStorage.setItem(API_URL_KEY, v); closeSettingsModal(); syncFromSheet(true);
+      localStorage.setItem(API_URL_KEY, v);
+      const gk = (document.getElementById('gemini-key-input')?.value || '').trim();
+      if (gk) localStorage.setItem(GEMINI_KEY_STORAGE, gk); else localStorage.removeItem(GEMINI_KEY_STORAGE);
+      closeSettingsModal(); syncFromSheet(true);
     }
-    function clearApiUrl() { localStorage.removeItem(API_URL_KEY); document.getElementById('api-url-input').value = ''; closeSettingsModal(); syncFromSheet(false); }
+    function clearApiUrl() {
+      localStorage.removeItem(API_URL_KEY);
+      localStorage.removeItem(GEMINI_KEY_STORAGE);
+      document.getElementById('api-url-input').value = '';
+      const gk = document.getElementById('gemini-key-input'); if (gk) gk.value = '';
+      closeSettingsModal(); syncFromSheet(false);
+    }
 
     function openDocModal() { document.getElementById('doc-leg').value = state.boardingLeg; const m = document.getElementById('doc-modal'); m.classList.remove('hidden'); m.classList.add('flex'); }
     function closeDocModal() { const m = document.getElementById('doc-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
@@ -1853,6 +2048,93 @@
     function deleteCustomDoc(id) { localPrefs.customDocs = localPrefs.customDocs.filter(d => d.id !== id); saveLocalPrefs(); showToast('已移除自訂文件', '本機'); render(); }
 
     let pendingBuyItem = null;
+    let editingExpenseIdx = null;
+    let pendingReceiptBlob = null;
+    let pendingReceiptThumbUrl = null;
+
+    function clearPendingReceipt() {
+      pendingReceiptBlob = null;
+      if (pendingReceiptThumbUrl) { URL.revokeObjectURL(pendingReceiptThumbUrl); pendingReceiptThumbUrl = null; }
+      const wrap = document.getElementById('exp-photo-wrap');
+      if (wrap) wrap.classList.add('hidden');
+    }
+    function showPendingReceipt(blob, statusText) {
+      clearPendingReceipt();
+      pendingReceiptBlob = blob;
+      pendingReceiptThumbUrl = URL.createObjectURL(blob);
+      document.getElementById('exp-photo-thumb').src = pendingReceiptThumbUrl;
+      document.getElementById('exp-photo-status').textContent = statusText || '儲存時將一併存在手機離線查看';
+      document.getElementById('exp-photo-wrap').classList.remove('hidden');
+    }
+    function startReceiptScan() {
+      const inp = document.getElementById('receipt-cam-input');
+      if (inp) { inp.value = ''; inp.click(); }
+    }
+    function compressReceiptImage(file) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          const maxW = 1280;
+          const scale = img.width > maxW ? (maxW / img.width) : 1;
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * scale);
+          c.height = Math.round(img.height * scale);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob(b => resolve(b || file), 'image/jpeg', 0.82);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+        img.src = url;
+      });
+    }
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] || '');
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+    }
+    async function onReceiptPhotoPicked(inp) {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      const compressed = await compressReceiptImage(file);
+      openExpenseModal(defaultTripExpenseDate() === '行前' ? '12/31' : defaultTripExpenseDate(), true);
+      showPendingReceipt(compressed, getGeminiKey() ? '正在用 Gemini AI 辨識收據...' : '已存照片（可到 ⚙ 貼上免費 Gemini Key 開啟自動辨識）');
+      const key = getGeminiKey();
+      if (!key) return;
+      try {
+        const b64 = await blobToBase64(compressed);
+        const prompt = '你是東京旅遊記帳助手。請讀取這張收據照片，回傳純 JSON（不要 markdown），欄位：{"date":"從 行前,12/31,1/1,1/2,1/3,1/4,1/5,1/6,1/7,1/8,1/9 選最接近者，看不出則回傳空字串","cat":"從 餐飲,購物,交通,體驗,其他 選一","item":"簡短繁中店名與主要品項","currency":"JPY 或 TWD","orig":數字總額,"pay":"從 熊本熊實體卡,玉山Wallet PayPay,Suica / IC,日圓現金,備用卡 (Visa/MC) 選最可能者","note":"簡短補充或空字串"}';
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: b64 } }] }],
+            generationConfig: { responseMimeType: 'application/json' }
+          })
+        });
+        const json = await res.json();
+        const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parsed = JSON.parse(txt);
+        if (parsed.date && ['行前','12/31','1/1','1/2','1/3','1/4','1/5','1/6','1/7','1/8','1/9'].includes(parsed.date)) {
+          document.getElementById('exp-date').value = parsed.date;
+        }
+        if (parsed.cat) document.getElementById('exp-cat').value = parsed.cat;
+        if (parsed.item) document.getElementById('exp-item').value = parsed.item;
+        if (parsed.currency === 'JPY' || parsed.currency === 'TWD') document.getElementById('exp-cur').value = parsed.currency;
+        if (parsed.orig > 0) document.getElementById('exp-amt').value = parsed.orig;
+        if (parsed.pay) document.getElementById('exp-pay').value = parsed.pay;
+        if (parsed.note) document.getElementById('exp-note').value = parsed.note;
+        updateExpPreview();
+        document.getElementById('exp-photo-status').textContent = '✨ AI 已自動填入，確認後按儲存即可';
+        showToast('收據辨識完成！請確認金額', 'Gemini AI');
+      } catch (e) {
+        document.getElementById('exp-photo-status').textContent = '辨識失敗，請手動輸入金額（照片仍會保存）';
+      }
+    }
+
     function parseShoppingPrice(priceStr) {
       const s = String(priceStr || '');
       const jpy = s.match(/¥\s*([\d,]+)/);
@@ -1867,14 +2149,16 @@
       const valid = ['12/31', '1/1', '1/2', '1/3', '1/4', '1/5', '1/6', '1/7', '1/8', '1/9'];
       return valid.includes(md) ? md : '行前';
     }
-    function openExpenseModal() {
+    function openExpenseModal(presetDate = null, keepReceipt = false) {
       pendingBuyItem = null;
-      document.getElementById('exp-modal-title').textContent = '快速記一筆（日本現場記帳）';
-      document.getElementById('exp-modal-sub').textContent = '寫入「日本現場記帳」分頁，自動依試算表匯率換算台幣';
+      editingExpenseIdx = null;
+      if (!keepReceipt) clearPendingReceipt();
+      document.getElementById('exp-modal-title').textContent = keepReceipt ? '📷 拍照記帳（附收據照片）' : '快速記一筆（日本現場記帳）';
+      document.getElementById('exp-modal-sub').textContent = '寫入「日本現場記帳」分頁，自動歸入當天區塊';
       document.getElementById('exp-save-btn').textContent = '儲存並同步至「日本現場記帳」';
       document.getElementById('exp-skip-btn').classList.add('hidden');
-      const d = defaultTripExpenseDate();
-      document.getElementById('exp-date').value = d === '行前' ? '12/31' : d;
+      const d = presetDate || defaultTripExpenseDate();
+      document.getElementById('exp-date').value = d === '行前' ? (presetDate ? '行前' : '12/31') : normalizeExpDate(d);
       document.getElementById('exp-cat').value = '餐飲';
       document.getElementById('exp-item').value = '';
       document.getElementById('exp-amt').value = '';
@@ -1882,10 +2166,31 @@
       document.getElementById('exp-note').value = '';
       const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview();
     }
+    function editOnsite(idx) {
+      const target = TRIP.onsiteExpenses[idx];
+      if (!target) return;
+      pendingBuyItem = null;
+      editingExpenseIdx = idx;
+      clearPendingReceipt();
+      document.getElementById('exp-modal-title').textContent = '✎ 調整價格／編輯明細';
+      document.getElementById('exp-modal-sub').textContent = '修改後會自動同步更新 Google 試算表';
+      document.getElementById('exp-save-btn').textContent = '儲存修改並同步';
+      document.getElementById('exp-skip-btn').classList.add('hidden');
+      document.getElementById('exp-date').value = normalizeExpDate(target.date) || '12/31';
+      document.getElementById('exp-cat').value = target.cat || '其他';
+      document.getElementById('exp-item').value = target.item || '';
+      document.getElementById('exp-cur').value = target.currency || 'JPY';
+      document.getElementById('exp-amt').value = target.orig || '';
+      document.getElementById('exp-pay').value = target.pay || '熊本熊實體卡';
+      document.getElementById('exp-note').value = target.note || '';
+      const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview();
+    }
     function openShoppingBuyModal(idx) {
       const item = (window._curChecklist || [])[idx];
       if (!item) return;
       pendingBuyItem = item;
+      editingExpenseIdx = null;
+      clearPendingReceipt();
       const parsed = parseShoppingPrice(item.price);
       document.getElementById('exp-modal-title').textContent = item.done ? '🛍️ 補記採買實付金額' : '🛍️ 已買！自訂實付價格並記進總花費';
       document.getElementById('exp-modal-sub').textContent = item.price ? `參考價：${item.price}（可直接改為實際付款金額）` : '輸入實際付款金額，將同步計入「總花費」';
@@ -1903,7 +2208,7 @@
       updateExpPreview();
       setTimeout(() => document.getElementById('exp-amt')?.focus(), 60);
     }
-    function closeExpenseModal() { pendingBuyItem = null; const m = document.getElementById('expense-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    function closeExpenseModal() { pendingBuyItem = null; editingExpenseIdx = null; clearPendingReceipt(); const m = document.getElementById('expense-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     function checkOnlyWithoutExpense() {
       const target = pendingBuyItem;
       closeExpenseModal();
@@ -1914,18 +2219,32 @@
       const item = document.getElementById('exp-item').value.trim(), orig = Number(document.getElementById('exp-amt').value || 0);
       if (!item || orig <= 0) { showToast('請輸入項目與有效金額', '提示'); return; }
       const linkedBuy = pendingBuyItem;
+      const editIdx = editingExpenseIdx;
+      const oldTarget = (editIdx !== null) ? TRIP.onsiteExpenses[editIdx] : null;
+      const photoBlob = pendingReceiptBlob;
       const stayInChecklist = Boolean(linkedBuy);
       const entry = { date: document.getElementById('exp-date').value, cat: document.getElementById('exp-cat').value, item, currency: document.getElementById('exp-cur').value, orig, pay: document.getElementById('exp-pay').value, note: document.getElementById('exp-note').value.trim() };
-      TRIP.onsiteExpenses.unshift({ ...entry, row: 0, id: 'tmp_' + Date.now() });
+
+      if (photoBlob) await saveReceiptPhoto(entry.date, entry.item, photoBlob);
+      if (oldTarget && editIdx !== null) {
+        TRIP.onsiteExpenses.splice(editIdx, 1, { ...entry, row: 0, id: 'tmp_' + Date.now() });
+      } else {
+        TRIP.onsiteExpenses.unshift({ ...entry, row: 0, id: 'tmp_' + Date.now() });
+      }
+      state.expCollapsed[normalizeExpDate(entry.date)] = false;
       document.getElementById('exp-item').value = ''; document.getElementById('exp-amt').value = ''; document.getElementById('exp-note').value = '';
       closeExpenseModal();
       if (!stayInChecklist) state.expSub = 'onsite';
       render();
+
       if (linkedBuy && !linkedBuy.done) await toggleSheetItem(linkedBuy);
       if (!getApiUrl()) { showToast(`本機暫存：${item}`, '本機'); return; }
       try {
+        if (oldTarget && oldTarget.row) {
+          await postSheet({ action: 'deleteExpense', row: oldTarget.row, expectedName: oldTarget.item });
+        }
         const res = await postSheet({ action: 'addExpense', ...entry });
-        if (res.ok) { showToast(`已記進總花費（第 ${res.row} 列）`); syncFromSheet(false); }
+        if (res.ok) { showToast(oldTarget ? '已更新記帳並同步' : `已記進總花費（第 ${res.row} 列）`); syncFromSheet(false); }
         else showToast(res.error || '寫入失敗', '錯誤');
       } catch (e) { showToast('網路不穩，請稍後再試', '離線'); }
     }
@@ -2000,6 +2319,7 @@
     render();
     syncFromSheet(false);
     loadLocalVaultDocs();
+    loadReceiptsMap();
     const savedVaultPass = localStorage.getItem(VAULT_PASS_KEY);
     if (savedVaultPass) unlockVaultWithPass(savedVaultPass, true);
   </script>
