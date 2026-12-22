@@ -123,7 +123,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.5</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.6</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
@@ -1019,13 +1019,28 @@
       return (nowJst.getFullYear() === 2027 && nowJst.getMonth() === 0 && nowJst.getDate() >= 7) ? 'return' : 'outbound';
     }
 
-    let localPrefs = { pockets: {}, customDocs: [], localChecks: {} };
+    let localPrefs = { pockets: {}, customDocs: [], localChecks: {}, starredShop: [] };
     try {
       const sp = JSON.parse(localStorage.getItem(LOCAL_PREF_KEY) || 'null');
-      if (sp) localPrefs = { pockets: sp.pockets || {}, customDocs: sp.customDocs || [], localChecks: sp.localChecks || {} };
+      if (sp) localPrefs = { pockets: sp.pockets || {}, customDocs: sp.customDocs || [], localChecks: sp.localChecks || {}, starredShop: sp.starredShop || [] };
     } catch (e) {}
     function saveLocalPrefs() {
       try { localStorage.setItem(LOCAL_PREF_KEY, JSON.stringify(localPrefs)); } catch (e) {}
+    }
+    function isShopStarred(name) { return (localPrefs.starredShop || []).includes(name); }
+    function toggleShopStar(name) {
+      const arr = localPrefs.starredShop || [];
+      const idx = arr.indexOf(name);
+      if (idx >= 0) arr.splice(idx, 1); else arr.unshift(name);
+      localPrefs.starredShop = arr;
+      saveLocalPrefs();
+      render();
+    }
+    function clearShopStars() {
+      localPrefs.starredShop = [];
+      saveLocalPrefs();
+      showToast('已清空採買星星', '本機');
+      render();
     }
 
     const initDate = detectInitialDate();
@@ -1843,6 +1858,77 @@
       const checkable = cur.items.filter(x => !x.is_section);
       const doneCount = checkable.filter(x => x.done).length;
       const pct = checkable.length ? Math.round((doneCount / checkable.length) * 100) : 0;
+      const isShop = state.listSub === 'shopping';
+      const rate = TRIP.rate || 0.2075;
+
+      const indexed = cur.items.map((x, idx) => ({ x, idx }));
+      const starredEntries = isShop ? indexed.filter(({ x }) => !x.is_section && !x.done && isShopStarred(x.item)) : [];
+      let starJpy = 0, starTwd = 0, starUnknown = 0;
+      starredEntries.forEach(({ x }) => {
+        const p = parseShoppingPrice(x.price);
+        if (p.amount > 0) {
+          if (p.currency === 'JPY') { starJpy += p.amount; starTwd += Math.round(p.amount * rate); }
+          else starTwd += Math.round(p.amount);
+        } else {
+          starUnknown++;
+        }
+      });
+
+      const budgetCardHtml = isShop ? (starredEntries.length ? `
+        <div class="rounded-2xl p-3.5 bg-[#1F1E1C] text-[#F6F3EC] shadow-sm space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-[11px] text-[#F5C17B] font-semibold">★ 特別想買預算試算（${starredEntries.length} 項未買）</p>
+              <p class="text-xl font-bold font-mono mt-0.5">約 NT$ ${fmtNum(starTwd)}</p>
+            </div>
+            <button onclick="clearShopStars()" class="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 text-[#C8BFB0] cursor-pointer">清空星星</button>
+          </div>
+          <p class="text-[11px] text-[#C8BFB0]">${starJpy > 0 ? `含日圓參考 ¥${fmtNum(starJpy)}` : '僅含台幣參考價'}${starUnknown > 0 ? `・另有 ${starUnknown} 項價格待定` : ''}</p>
+        </div>
+      ` : `
+        <div class="rounded-2xl px-3.5 py-2.5 bg-[#FFF9EE] border border-[#E8D5B5] text-[11px] text-[#8F5614]">
+          點卡片右側 <b class="text-[#B87424]">☆ 想買</b> 打星星，會自動跳到最上面並即時試算總預算！
+        </div>
+      `) : '';
+
+      const renderCheckItem = (x, idx, isPinned = false) => {
+        if (x.is_section) return `<div class="pt-2 pb-1 px-1 flex items-center justify-between"><span class="text-xs font-bold text-[#C24B38]">${esc(x.item)}</span><span class="text-[11px] text-[#8C8476] truncate ml-2">${esc(x.detail || x.note || '')}</span></div>`;
+        if (state.listOnlyPending && x.done) return '';
+        const starred = isShop && !x.done && isShopStarred(x.item);
+        if (isShop && !isPinned && starred) return '';
+        const subBadge = x.when || x.priority || '';
+        const parsedText = TRIP.extractInlineUrls ? TRIP.extractInlineUrls(x.detail || x.note || '') : { cleanText: x.detail || x.note || '', urls: [] };
+        const allLinks = [];
+        if (x.link) allLinks.push({ url: x.link, label: x.source || (TRIP.labelForUrl ? TRIP.labelForUrl(x.link, x.item) : '查看連結') });
+        parsedText.urls.forEach(u => {
+          if (!allLinks.some(l => l.url === u)) allLinks.push({ url: u, label: TRIP.labelForUrl ? TRIP.labelForUrl(u, x.item) : '查看連結' });
+        });
+        const alreadyLogged = isShop && (TRIP.onsiteExpenses || []).some(e => e.item === x.item);
+        const checkClick = (isShop && !x.done) ? `openShoppingBuyModal(${idx})` : `toggleSheetItem(window._curChecklist[${idx}])`;
+        return `
+          <div class="card-surface rounded-2xl p-3 flex items-start gap-2.5 ${starred ? 'border-[#D9A359] bg-[#FFFDF8]' : ''} ${x.done ? 'opacity-60' : ''}">
+            <button onclick="${checkClick}" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-xs font-semibold leading-snug ${x.done?'line-through':''}">${esc(x.item)}</p>
+                ${x.price?`<span class="shrink-0 text-[11px] font-mono font-semibold text-[#2E4A62]">${esc(x.price)}</span>`:''}
+              </div>
+              ${subBadge?`<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(subBadge)}</span>`:''}
+              ${parsedText.cleanText?`<p class="text-xs text-[#6B655B] mt-1 leading-relaxed break-words">${esc(parsedText.cleanText)}</p>`:''}
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                ${allLinks.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-[#EEF3F6] text-[#2E4A62] font-medium no-underline">${esc(l.label)} ↗</a>`).join('')}
+                ${isShop?`<button onclick="openShoppingBuyModal(${idx})" class="text-[11px] px-2 py-0.5 rounded-md border font-medium cursor-pointer ${alreadyLogged?'bg-[#E6F0EB] border-[#BBD7C9] text-[#2F5B48]':'bg-[#FFF9EE] border-[#E8D5B5] text-[#8F5614]'}">${alreadyLogged?'✓ 已記花費（再記）':'＋ 自訂價記花費'}</button>`:''}
+              </div>
+            </div>
+            ${(isShop && !x.done) ? `
+              <button onclick="toggleShopStar('${esc(x.item)}')" class="shrink-0 flex flex-col items-center justify-center min-w-[44px] py-1.5 px-1.5 rounded-xl border text-[10px] font-semibold transition cursor-pointer ${starred ? 'bg-[#B87424] text-white border-[#B87424]' : 'bg-[#FAF8F3] text-[#7D7568] border-[#E5DFD3]'}">
+                <span class="text-sm leading-none">${starred ? '★' : '☆'}</span>
+                <span class="mt-0.5">${starred ? '必買' : '想買'}</span>
+              </button>
+            ` : ''}
+          </div>
+        `;
+      };
 
       return `
         <div class="px-4 pt-3 space-y-3">
@@ -1857,22 +1943,15 @@
               <span class="text-[11px] text-[#8C8476]">雙向同步（防列號位移）</span>
             </div>
           </div>
+          ${budgetCardHtml}
+          ${starredEntries.length ? `
+            <div class="space-y-2">
+              <div class="pt-1 px-1 flex items-center justify-between"><span class="text-xs font-bold text-[#B87424]">★ 特別想買・已置頂 (${starredEntries.length})</span><span class="text-[11px] text-[#8C8476]">已買打勾後會自動移出試算</span></div>
+              ${starredEntries.map(({ x, idx }) => renderCheckItem(x, idx, true)).join('')}
+            </div>
+          ` : ''}
           <div class="space-y-2">
-            ${cur.items.map((x, idx) => {
-              if (x.is_section) return `<div class="pt-2 pb-1 px-1 flex items-center justify-between"><span class="text-xs font-bold text-[#C24B38]">${esc(x.item)}</span><span class="text-[11px] text-[#8C8476] truncate ml-2">${esc(x.detail || x.note || '')}</span></div>`;
-              if (state.listOnlyPending && x.done) return '';
-              const subBadge = x.when || x.priority || '';
-              const parsedText = TRIP.extractInlineUrls ? TRIP.extractInlineUrls(x.detail || x.note || '') : { cleanText: x.detail || x.note || '', urls: [] };
-              const allLinks = [];
-              if (x.link) allLinks.push({ url: x.link, label: x.source || (TRIP.labelForUrl ? TRIP.labelForUrl(x.link, x.item) : '查看連結') });
-              parsedText.urls.forEach(u => {
-                if (!allLinks.some(l => l.url === u)) allLinks.push({ url: u, label: TRIP.labelForUrl ? TRIP.labelForUrl(u, x.item) : '查看連結' });
-              });
-              const isShopBuy = state.listSub === 'shopping';
-              const alreadyLogged = isShopBuy && (TRIP.onsiteExpenses || []).some(e => e.item === x.item);
-              const checkClick = (isShopBuy && !x.done) ? `openShoppingBuyModal(${idx})` : `toggleSheetItem(window._curChecklist[${idx}])`;
-              return `<div class="card-surface rounded-2xl p-3 flex items-start gap-2.5 ${x.done?'opacity-60':''}"><button onclick="${checkClick}" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button><div class="flex-1 min-w-0"><div class="flex items-start justify-between gap-2"><p class="text-xs font-semibold leading-snug ${x.done?'line-through':''}">${esc(x.item)}</p>${x.price?`<span class="shrink-0 text-xs font-mono font-semibold text-[#2E4A62]">${esc(x.price)}</span>`:''}</div>${subBadge?`<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(subBadge)}</span>`:''}${parsedText.cleanText?`<p class="text-xs text-[#6B655B] mt-1 leading-relaxed break-words">${esc(parsedText.cleanText)}</p>`:''}<div class="mt-2 flex flex-wrap items-center gap-1.5">${allLinks.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-[#EEF3F6] text-[#2E4A62] font-medium no-underline">${esc(l.label)} ↗</a>`).join('')}${isShopBuy?`<button onclick="openShoppingBuyModal(${idx})" class="text-[11px] px-2 py-0.5 rounded-md border font-medium cursor-pointer ${alreadyLogged?'bg-[#E6F0EB] border-[#BBD7C9] text-[#2F5B48]':'bg-[#FFF9EE] border-[#E8D5B5] text-[#8F5614]'}">${alreadyLogged?'✓ 已記花費（再記）':'＋ 自訂價記花費'}</button>`:''}</div></div></div>`;
-            }).join('')}
+            ${indexed.map(({ x, idx }) => renderCheckItem(x, idx, false)).join('')}
           </div>
         </div>
       `;
