@@ -123,7 +123,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.6</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.7</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
@@ -620,6 +620,137 @@
       if (!rec) { showToast('此筆尚無收據照片', '提示'); return; }
       const blob = new Blob([rec.data], { type: rec.mime || 'image/jpeg' });
       openViewerWithBlob(blob, `收據｜${item}`);
+    }
+    const _crcTable = (() => {
+      const t = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        t[i] = c >>> 0;
+      }
+      return t;
+    })();
+    function crc32Bytes(u8) {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < u8.length; i++) c = _crcTable[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+    function buildZipBlob(entries) {
+      const enc = new TextEncoder();
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+      const now = new Date();
+      const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+      const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+      for (const ent of entries) {
+        const nameBytes = enc.encode(ent.name);
+        const data = ent.bytes instanceof Uint8Array ? ent.bytes : new Uint8Array(ent.bytes);
+        const crc = crc32Bytes(data);
+        const lh = new ArrayBuffer(30);
+        const lv = new DataView(lh);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true);
+        lv.setUint16(8, 0, true);
+        lv.setUint16(10, dosTime, true);
+        lv.setUint16(12, dosDate, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, data.length, true);
+        lv.setUint32(22, data.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        localParts.push(new Uint8Array(lh), nameBytes, data);
+
+        const ch = new ArrayBuffer(46);
+        const cv = new DataView(ch);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, dosTime, true);
+        cv.setUint16(14, dosDate, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, data.length, true);
+        cv.setUint32(24, data.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        centralParts.push(new Uint8Array(ch), nameBytes);
+        offset += 30 + nameBytes.length + data.length;
+      }
+      let centralSize = 0;
+      centralParts.forEach(p => { centralSize += p.length; });
+      const eocd = new ArrayBuffer(22);
+      const ev = new DataView(eocd);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, entries.length, true);
+      ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+      return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], { type: 'application/zip' });
+    }
+    function getOrderedReceiptList() {
+      const list = Object.values(receiptCache).filter(r => r && r.data);
+      list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      return list.map((r, i) => {
+        const [rawDate, ...rest] = String(r.id || '').split('__');
+        const safeDate = (rawDate || 'receipt').replace(/[\\/:*?"<>|]/g, '-');
+        const safeItem = (rest.join('_') || `item_${i + 1}`).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+        const ext = (r.mime || '').includes('png') ? 'png' : 'jpg';
+        const idxStr = String(i + 1).padStart(2, '0');
+        return {
+          name: `${idxStr}_${safeDate}_${safeItem}.${ext}`,
+          mime: r.mime || 'image/jpeg',
+          bytes: new Uint8Array(r.data),
+          date: rawDate || '',
+          item: rest.join(' ') || ''
+        };
+      });
+    }
+    function exportAllReceiptsZip() {
+      const items = getOrderedReceiptList();
+      if (!items.length) { showToast('目前還沒有拍照記帳的收據照片喔！', '提示'); return; }
+      const summaryLines = ['東京跨年旅遊 2026-2027｜收據照片清單', `共 ${items.length} 張（匯出時間：${new Date().toLocaleString('zh-TW')}）`, ''];
+      items.forEach((it, idx) => summaryLines.push(`${idx + 1}. [${it.date}] ${it.item} -> ${it.name}`));
+      const entries = [
+        ...items.map(it => ({ name: it.name, bytes: it.bytes })),
+        { name: '00_收據清單.txt', bytes: new TextEncoder().encode(summaryLines.join('\n')) }
+      ];
+      const zipBlob = buildZipBlob(entries);
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'tokyo_receipts_2027.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast(`已打包 ${items.length} 張收據（tokyo_receipts_2027.zip）`);
+    }
+    async function shareAllReceiptsToPhotos() {
+      const items = getOrderedReceiptList();
+      if (!items.length) { showToast('目前還沒有拍照記帳的收據照片喔！', '提示'); return; }
+      const files = items.map(it => new File([it.bytes], it.name, { type: it.mime }));
+      if (navigator.canShare && navigator.canShare({ files })) {
+        try {
+          await navigator.share({ files, title: `東京跨年收據照片（${files.length} 張）` });
+          showToast(`已開啟分享選單（${files.length} 張），可點「儲存影像」進相簿`);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      showToast('此瀏覽器不支援批次存相簿，已改為下載 ZIP 檔', '提示');
+      exportAllReceiptsZip();
     }
     async function loadLocalVaultDocs() {
       try {
@@ -2017,8 +2148,22 @@
         bodyHtml = `<div class="space-y-2">${preRows.map(e => `<div class="card-surface rounded-2xl p-3"><div class="flex justify-between gap-2"><p class="text-xs font-semibold">${esc(e.item)}</p><div class="text-right shrink-0"><p class="text-xs font-mono font-bold">NT$${fmtNum(e.twd)}</p>${e.currency==='JPY'?`<p class="text-[11px] font-mono text-[#6B655B]">¥${fmtNum(e.orig)}</p>`:''}</div></div><div class="mt-1">${statusBadge(e.status)}</div>${e.note?`<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed">${esc(e.note)}</p>`:''}</div>`).join('')}</div>`;
       } else if (state.expSub === 'onsite') {
         const visibleGroups = state.expDayFilter === 'ALL' ? activeGroups : activeGroups.filter(g => g.key === state.expDayFilter);
+        const receiptCount = Object.keys(receiptCache).length;
+        const receiptExportBar = `
+          <div class="card-surface rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 bg-[#FAF7F0]">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-[#1F1E1C]">🧾 本機收據照片：<span class="font-mono text-[#2F5B48]">${receiptCount}</span> 張</p>
+              <p class="text-[10px] text-[#6B655B] truncate">旅遊完可一次打包 ZIP 或存進 iPhone 相簿</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="exportAllReceiptsZip()" class="text-[11px] px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📦 下載 ZIP</button>
+              <button onclick="shareAllReceiptsToPhotos()" class="text-[11px] px-2.5 py-1.5 rounded-xl bg-white border border-[#DFD8CA] text-[#1F1E1C] font-semibold cursor-pointer">↗ 存相簿</button>
+            </div>
+          </div>
+        `;
         bodyHtml = activeGroups.length ? `
           <div class="space-y-2.5">
+            ${receiptExportBar}
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button onclick="state.expDayFilter='ALL';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter==='ALL'?'bg-[#1F1E1C] text-white border-[#1F1E1C] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">全部 (${onsite.length})</button>
               ${activeGroups.map(g => `<button onclick="state.expDayFilter='${esc(g.key)}';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter===g.key?'bg-[#C24B38] text-white border-[#C24B38] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(g.badge)}・${esc(g.key)} (${g.rows.length})</button>`).join('')}
