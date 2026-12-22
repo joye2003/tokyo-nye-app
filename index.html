@@ -60,6 +60,8 @@
       margin-top: 2px; font-size: 10px; font-weight: 700; color: #1F1E1C;
       white-space: nowrap; text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 0 4px #fff;
     }
+    .jp-map-dense .jp-pin-label { display: none; }
+    .jp-map-dense .jp-pin-selected .jp-pin-label { display: block; }
     .jp-shop-dot {
       width: 12px; height: 12px; border-radius: 9999px; background: #2E4A62;
       border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3);
@@ -121,12 +123,12 @@
     <!-- Settings Modal (Apps Script URL) -->
     <div id="settings-modal" class="fixed inset-0 z-50 bg-black/40 hidden items-end justify-center">
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.7</span></h3>
-            <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.8</span></h3>
+            <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
-          <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
+          <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
         </div>
         <input id="api-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full h-10 bg-white border border-[#DFD8CA] rounded-xl px-3 text-xs font-mono" />
         <div class="pt-1 border-t border-[#EAE4D7] space-y-1.5">
@@ -1210,7 +1212,7 @@
     function fmtNum(n) { return (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) ? '0' : Number(n).toLocaleString('zh-TW', { maximumFractionDigits: 0 }); }
     function shortPinName(title) {
       let s = String(title || '').trim();
-      const m = s.match(/^(?:去程|回程|入住|晚餐|午餐|逛新宿|湘南鵠沼|去程起飛|去程抵達|回程起飛|回程抵達)｜(.+)$/);
+      const m = s.match(/^(?:去程|回程|入住|晚餐|午餐|逛新宿|湘南鵠沼|去程起飛|去程抵達|回程起飛|回程抵達|\d{1,2}\/\d{1,2}[^｜]*)｜(.+)$/);
       if (m) s = m[1]; else if (s.includes('｜')) s = s.split('｜')[0];
       s = s.replace(/（.*?）/g, '').replace(/\s+(新宿高島屋店|五反田本店|五反田店|本店|新宿本店|澀谷店|原宿店).*$/, '').trim();
       return s.length > 9 ? s.slice(0, 8) + '…' : s;
@@ -1419,16 +1421,24 @@
       }
 
       const visiblePrimary = isRegional ? primaryPins.filter(p => p.badge === '✈' || p.badge === '1') : primaryPins;
+      if (visiblePrimary.length > 12) el.classList.add('jp-map-dense'); else el.classList.remove('jp-map-dense');
+      const pinWraps = [];
       visiblePrimary.forEach((p, idx) => {
         if (!p.lat || !p.lng) return;
         const fill = p.color || '#C24B38';
+        const isSel = state.selectedPinId && p.id === state.selectedPinId;
         const icon = L.divIcon({
           className: '',
-          html: `<div class="jp-pin-wrap"><div class="jp-pin-dot" style="background:${fill}">${esc(p.badge || (idx + 1))}</div><div class="jp-pin-label">${esc(shortPinName(p.title))}</div></div>`,
+          html: `<div class="jp-pin-wrap ${isSel ? 'jp-pin-selected' : ''}" data-pin-id="${esc(p.id)}"><div class="jp-pin-dot" style="background:${fill}">${esc(p.badge || (idx + 1))}</div><div class="jp-pin-label">${esc(shortPinName(p.title))}</div></div>`,
           iconSize: [24, 24]
         });
-        const m = L.marker([p.lat, p.lng], { icon, zIndexOffset: 500 }).addTo(layers);
-        if (!isModalMap) m.on('click', () => { state.selectedPinId = p.id; updateMapFooter(p); });
+        const m = L.marker([p.lat, p.lng], { icon, zIndexOffset: isSel ? 700 : 500 }).addTo(layers);
+        pinWraps.push({ m, id: p.id });
+        if (!isModalMap) m.on('click', () => {
+          state.selectedPinId = p.id;
+          updateMapFooter(p);
+          el.querySelectorAll('.jp-pin-wrap').forEach(w => w.classList.toggle('jp-pin-selected', w.dataset.pinId === p.id));
+        });
         if (isModalMap || isRegional || !hasOutlier || (p.lat >= 35.50 && p.lat <= 35.75 && p.lng >= 139.55 && p.lng <= 139.85)) {
           fitCoords.push([p.lat, p.lng]);
         }
@@ -1611,12 +1621,12 @@
               ${vaultState.unlocked ? `
                 <div class="space-y-1.5">
                   ${visibleVaultDocs.map(v => `
-                    <div class="p-2 rounded-lg bg-white border border-[#D8EAE0] flex items-center justify-between gap-2">
-                      <div class="flex items-center gap-2 min-w-0">
-                        <span class="text-sm">${v.icon || '📄'}</span>
-                        <div class="min-w-0"><p class="text-xs font-semibold truncate">${esc(v.title)}</p><p class="text-[10px] text-[#6B655B] truncate">${esc(v.sub)}</p></div>
+                    <div class="p-2.5 rounded-xl bg-white border border-[#D8EAE0] flex items-start justify-between gap-2.5">
+                      <div class="flex items-start gap-2 min-w-0 flex-1">
+                        <span class="text-sm leading-snug shrink-0">${v.icon || '📄'}</span>
+                        <div class="min-w-0"><p class="text-xs font-semibold leading-snug break-words">${esc(v.title)}</p><p class="text-[11px] text-[#6B655B] mt-0.5 leading-snug break-words">${esc(v.sub)}</p></div>
                       </div>
-                      <button onclick="openEncryptedVaultDoc('${esc(v.id)}')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-[#3A6653] text-white font-medium cursor-pointer">離線開啟 ↗</button>
+                      <button onclick="openEncryptedVaultDoc('${esc(v.id)}')" class="shrink-0 whitespace-nowrap text-[11px] px-2.5 py-1.5 rounded-lg bg-[#3A6653] text-white font-medium cursor-pointer">離線開啟 ↗</button>
                     </div>
                   `).join('')}
                 </div>
@@ -1628,13 +1638,13 @@
               <div class="space-y-1.5">
                 <p class="text-[11px] font-semibold text-[#2F5B48]">📱 手機本機離線截圖／檔案 (${visibleLocalDocs.length})</p>
                 ${visibleLocalDocs.map(ld => `
-                  <div class="p-2.5 rounded-xl bg-[#F4F9F6] border border-[#C5DDD0] flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <span class="text-base">${ld.icon || '🖼️'}</span>
-                      <div class="min-w-0"><p class="text-xs font-semibold truncate">${esc(ld.title)}</p><p class="text-[10px] text-[#6B655B]">本機離線儲存・${Math.max(1, Math.round((ld.size||0)/1024))} KB</p></div>
+                  <div class="p-2.5 rounded-xl bg-[#F4F9F6] border border-[#C5DDD0] flex items-start justify-between gap-2.5">
+                    <div class="flex items-start gap-2 min-w-0 flex-1">
+                      <span class="text-base leading-snug shrink-0">${ld.icon || '🖼️'}</span>
+                      <div class="min-w-0"><p class="text-xs font-semibold leading-snug break-words">${esc(ld.title)}</p><p class="text-[10px] text-[#6B655B] mt-0.5">本機離線儲存・${Math.max(1, Math.round((ld.size||0)/1024))} KB</p></div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
-                      <button onclick="openLocalVaultDoc('${esc(ld.id)}')" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#3A6653] text-white font-medium cursor-pointer">離線開啟 ↗</button>
+                      <button onclick="openLocalVaultDoc('${esc(ld.id)}')" class="whitespace-nowrap text-[11px] px-2.5 py-1.5 rounded-lg bg-[#3A6653] text-white font-medium cursor-pointer">離線開啟 ↗</button>
                       <button onclick="deleteLocalVaultDoc('${esc(ld.id)}')" class="text-xs text-[#9A9285] px-1 cursor-pointer">×</button>
                     </div>
                   </div>
@@ -1921,7 +1931,7 @@
           <div class="card-surface rounded-2xl p-3 space-y-2">
             <div>
               <p class="text-xs font-semibold text-[#1F1E1C]">✨ 隨興靈感庫・挑幾個放進口袋就出發</p>
-              <p class="text-[11px] text-[#6B655B]">非必去清單！點 <b class="text-[#B87424]">☆ 想去</b> 放進當天口袋，去完按 <b>✓ 去過</b> 同步試算表</p>
+              <p class="text-[11px] text-[#6B655B]">非必去清單！點 <b class="text-[#B87424]">☆ 想去</b> 放進口袋，去完按 <b>✓ 去過</b> 即時同步</p>
             </div>
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
               <span class="text-[11px] text-[#8C8476] shrink-0">挑給：</span>
@@ -1961,7 +1971,7 @@
             </div>
           ` : ''}
 
-          <div class="space-y-2">${freshList.map(renderCard).join('')}</div>
+          <div class="space-y-2">${((state.exploreView === 'map' && activePin) ? freshList.filter(x => `ex_${x.uid}` !== activePin.id) : freshList).map(renderCard).join('')}</div>
 
           ${visitedList.length ? `
             <div class="pt-2">
@@ -2023,7 +2033,10 @@
       `) : '';
 
       const renderCheckItem = (x, idx, isPinned = false) => {
-        if (x.is_section) return `<div class="pt-2 pb-1 px-1 flex items-center justify-between"><span class="text-xs font-bold text-[#C24B38]">${esc(x.item)}</span><span class="text-[11px] text-[#8C8476] truncate ml-2">${esc(x.detail || x.note || '')}</span></div>`;
+        if (x.is_section) {
+          const secNote = x.detail || x.note || '';
+          return `<div class="pt-2.5 pb-1 px-1"><p class="text-xs font-bold text-[#C24B38] leading-snug">${esc(x.item)}</p>${secNote?`<p class="text-[11px] text-[#8C8476] mt-0.5 leading-snug">${esc(secNote)}</p>`:''}</div>`;
+        }
         if (state.listOnlyPending && x.done) return '';
         const starred = isShop && !x.done && isShopStarred(x.item);
         if (isShop && !isPinned && starred) return '';
@@ -2040,11 +2053,13 @@
           <div class="card-surface rounded-2xl p-3 flex items-start gap-2.5 ${starred ? 'border-[#D9A359] bg-[#FFFDF8]' : ''} ${x.done ? 'opacity-60' : ''}">
             <button onclick="${checkClick}" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button>
             <div class="flex-1 min-w-0">
-              <div class="flex items-start justify-between gap-2">
-                <p class="text-xs font-semibold leading-snug ${x.done?'line-through':''}">${esc(x.item)}</p>
-                ${x.price?`<span class="shrink-0 text-[11px] font-mono font-semibold text-[#2E4A62]">${esc(x.price)}</span>`:''}
-              </div>
-              ${subBadge?`<span class="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(subBadge)}</span>`:''}
+              <p class="text-xs font-semibold leading-snug break-words ${x.done?'line-through':''}">${esc(x.item)}</p>
+              ${(x.price || subBadge) ? `
+                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                  ${x.price?`<span class="text-[11px] font-mono font-semibold text-[#2E4A62] bg-[#EEF3F6] px-1.5 py-0.5 rounded">${esc(x.price)}</span>`:''}
+                  ${subBadge?`<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(subBadge)}</span>`:''}
+                </div>
+              ` : ''}
               ${parsedText.cleanText?`<p class="text-xs text-[#6B655B] mt-1 leading-relaxed break-words">${esc(parsedText.cleanText)}</p>`:''}
               <div class="mt-2 flex flex-wrap items-center gap-1.5">
                 ${allLinks.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-[#EEF3F6] text-[#2E4A62] font-medium no-underline">${esc(l.label)} ↗</a>`).join('')}
@@ -2153,11 +2168,11 @@
           <div class="card-surface rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 bg-[#FAF7F0]">
             <div class="min-w-0">
               <p class="text-xs font-semibold text-[#1F1E1C]">🧾 本機收據照片：<span class="font-mono text-[#2F5B48]">${receiptCount}</span> 張</p>
-              <p class="text-[10px] text-[#6B655B] truncate">旅遊完可一次打包 ZIP 或存進 iPhone 相簿</p>
+              <p class="text-[10px] text-[#6B655B]">可打包 ZIP 或存進相簿</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button onclick="exportAllReceiptsZip()" class="text-[11px] px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📦 下載 ZIP</button>
-              <button onclick="shareAllReceiptsToPhotos()" class="text-[11px] px-2.5 py-1.5 rounded-xl bg-white border border-[#DFD8CA] text-[#1F1E1C] font-semibold cursor-pointer">↗ 存相簿</button>
+              <button onclick="exportAllReceiptsZip()" class="inline-flex items-center justify-center h-7 px-2.5 rounded-lg bg-[#2E4A62] text-white text-[11px] font-semibold whitespace-nowrap cursor-pointer">📦 下載 ZIP</button>
+              <button onclick="shareAllReceiptsToPhotos()" class="inline-flex items-center justify-center h-7 px-2.5 rounded-lg bg-white border border-[#DFD8CA] text-[#1F1E1C] text-[11px] font-semibold whitespace-nowrap cursor-pointer">↗ 存相簿</button>
             </div>
           </div>
         `;
@@ -2166,7 +2181,7 @@
             ${receiptExportBar}
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button onclick="state.expDayFilter='ALL';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter==='ALL'?'bg-[#1F1E1C] text-white border-[#1F1E1C] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">全部 (${onsite.length})</button>
-              ${activeGroups.map(g => `<button onclick="state.expDayFilter='${esc(g.key)}';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter===g.key?'bg-[#C24B38] text-white border-[#C24B38] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(g.badge)}・${esc(g.key)} (${g.rows.length})</button>`).join('')}
+              ${activeGroups.map(g => `<button onclick="state.expDayFilter='${esc(g.key)}';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter===g.key?'bg-[#C24B38] text-white border-[#C24B38] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${g.badge===g.key?esc(g.badge):`${esc(g.badge)}・${esc(g.key)}`} (${g.rows.length})</button>`).join('')}
             </div>
             <div class="flex items-center justify-between text-[11px] text-[#6B655B] px-0.5">
               <span>依日期分區（共 ${activeGroups.length} 天有記帳）</span>
@@ -2224,7 +2239,7 @@
           </div>
         ` : '<div class="card-surface rounded-2xl p-4 text-center text-xs text-[#8C8476]">尚無現場記帳項目，點上方「📷 拍照記帳」或「＋ 記一筆」開始記錄！</div>';
       } else {
-        bodyHtml = `<div class="card-surface rounded-2xl p-3.5 space-y-2"><h3 class="text-xs font-semibold">湘南預算＆未計入項目（費用記錄 H:L）</h3>${TRIP.shonan.filter(s=>s.item).map(s=>{const nj=typeof s.jpy==='number'&&!Number.isNaN(s.jpy),nt=typeof s.twd==='number'&&!Number.isNaN(s.twd);if(!nj&&!nt)return `<div class="pt-2 pb-0.5 text-[11px] font-bold text-[#C24B38] border-t border-[#E5DFD3] mt-1">${esc(s.item)}</div>`;return `<div class="flex justify-between gap-2 py-1.5 border-b border-[#F2EFE8] last:border-0"><div class="min-w-0"><p class="text-xs font-medium">${esc(s.item)}</p><p class="text-[11px] text-[#6B655B]">${esc(s.detail)}</p></div><div class="text-right shrink-0 font-mono text-xs">${nj?`<p class="font-semibold">${s.item.includes('匯率')?s.jpy:'¥'+fmtNum(s.jpy)}</p>`:''}${nt?`<p class="text-[11px] text-[#6B655B]">NT$${fmtNum(s.twd)}</p>`:''}</div></div>`;}).join('')}</div>`;
+        bodyHtml = `<div class="card-surface rounded-2xl p-3.5 space-y-2"><h3 class="text-xs font-semibold">湘南預算＆未計入項目（費用記錄 H:L）</h3>${TRIP.shonan.filter(s=>s.item).map(s=>{const nj=typeof s.jpy==='number'&&!Number.isNaN(s.jpy),nt=typeof s.twd==='number'&&!Number.isNaN(s.twd);if(!nj&&!nt)return `<div class="pt-2 pb-0.5 text-[11px] font-bold text-[#C24B38] border-t border-[#E5DFD3] mt-1">${esc(s.item)}</div>`;const showJpy=nj&&!(s.item.includes('台灣')&&s.jpy===s.twd);return `<div class="flex justify-between gap-2 py-1.5 border-b border-[#F2EFE8] last:border-0"><div class="min-w-0"><p class="text-xs font-medium">${esc(s.item)}</p><p class="text-[11px] text-[#6B655B]">${esc(s.detail)}</p></div><div class="text-right shrink-0 font-mono text-xs">${showJpy?`<p class="font-semibold">${s.item.includes('匯率')?s.jpy:'¥'+fmtNum(s.jpy)}</p>`:''}${nt?`<p class="text-[11px] text-[#6B655B]">NT$${fmtNum(s.twd)}</p>`:''}</div></div>`;}).join('')}</div>`;
       }
 
       return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">累計總花費（行前＋日本現場）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">行前預定</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal)}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場記帳</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteTotal)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">湘南預算</button></div>${bodyHtml}</div>`;
