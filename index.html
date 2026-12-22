@@ -123,7 +123,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.2</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.3</span></h3>
             <p class="text-xs text-[#6B655B]">貼上你的 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[#EAE4D7] text-[#4A463F] cursor-pointer">關閉</button>
@@ -896,6 +896,7 @@
       for (const p of prep) {
         if (p.is_section) { inPhoneSection = p.item.includes('存到手機'); continue; }
         if (!inPhoneSection) continue;
+        if (p.item.includes('電子機票')) continue;
         const parsed = extractInlineUrls(p.detail);
         const candidates = [p.link, ...parsed.urls].filter(Boolean);
         for (const u of candidates) {
@@ -959,6 +960,7 @@
       boardingOpen: false,
       boardingLeg: detectInitialLeg(),
       showAllDocs: false,
+      showOnlineDocs: false,
       tab: 'itinerary',
       selectedDate: initDate,
       pocketDate: initDate,
@@ -1418,8 +1420,16 @@
               </div>
             ` : ''}
 
-            <div class="flex justify-between text-[11px] text-[#6B655B] pt-1"><span>雲端／線上連結：${state.showAllDocs?'全部':(leg==='outbound'?'去程＋通用':'回程＋通用')} (${docs.length})</span><button onclick="state.showAllDocs=!state.showAllDocs;render()" class="text-[#2E4A62] underline cursor-pointer">${state.showAllDocs?'只看本航段':'看全部'}</button></div>
-            <div class="space-y-2">${docs.map(d => `<div class="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#EAE4D7] space-y-2"><div class="flex items-start justify-between gap-2"><div class="flex items-start gap-2 min-w-0"><span class="text-base leading-none mt-0.5">${d.icon||'📄'}</span><div class="min-w-0"><p class="text-xs font-semibold leading-snug break-words">${esc(d.title)}</p><p class="text-[11px] text-[#6B655B] mt-0.5 break-words">${esc(d.sub)}</p></div></div><div class="flex items-center gap-1 shrink-0">${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#2E4A62] text-white font-medium no-underline">${esc(d.btnLabel||'開啟 ↗')}</a>`:'<span class="text-[10px] px-2 py-1 rounded bg-[#EAE4D7] text-[#6B655B]">備忘</span>'}${d.custom?`<button onclick="deleteCustomDoc('${esc(d.id)}')" class="text-xs text-[#9A9285] px-1 cursor-pointer">×</button>`:''}</div></div>${(d.extraLinks && d.extraLinks.length)?`<div class="flex flex-wrap gap-1.5 pl-6">${d.extraLinks.map(el=>`<a href="${esc(el.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-white border border-[#DFD8CA] text-[#2E4A62] font-medium no-underline">${esc(el.label)} ↗</a>`).join('')}</div>`:''}</div>`).join('')}</div>
+            <div class="pt-1 space-y-2">
+              <button onclick="state.showOnlineDocs=!state.showOnlineDocs;render()" class="w-full py-2 px-3 rounded-xl bg-[#F4F1EA] border border-[#E5DFD3] text-[11px] text-[#5E584F] font-medium flex items-center justify-between cursor-pointer">
+                <span>☁️ 雲端／線上連結備份 (${docs.length})</span>
+                <span>${state.showOnlineDocs ? '收起 ▲' : '展開 ▼'}</span>
+              </button>
+              ${state.showOnlineDocs ? `
+                <div class="flex justify-between text-[11px] text-[#6B655B] px-1"><span>顯示：${state.showAllDocs?'全部':(leg==='outbound'?'去程＋通用':'回程＋通用')}</span><button onclick="state.showAllDocs=!state.showAllDocs;render()" class="text-[#2E4A62] underline cursor-pointer">${state.showAllDocs?'只看本航段':'看全部'}</button></div>
+                <div class="space-y-2">${docs.map(d => `<div class="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#EAE4D7] space-y-2"><div class="flex items-start justify-between gap-2"><div class="flex items-start gap-2 min-w-0"><span class="text-base leading-none mt-0.5">${d.icon||'📄'}</span><div class="min-w-0"><p class="text-xs font-semibold leading-snug break-words">${esc(d.title)}</p><p class="text-[11px] text-[#6B655B] mt-0.5 break-words">${esc(d.sub)}</p></div></div><div class="flex items-center gap-1 shrink-0">${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#2E4A62] text-white font-medium no-underline">${esc(d.btnLabel||'開啟 ↗')}</a>`:'<span class="text-[10px] px-2 py-1 rounded bg-[#EAE4D7] text-[#6B655B]">備忘</span>'}${d.custom?`<button onclick="deleteCustomDoc('${esc(d.id)}')" class="text-xs text-[#9A9285] px-1 cursor-pointer">×</button>`:''}</div></div>${(d.extraLinks && d.extraLinks.length)?`<div class="flex flex-wrap gap-1.5 pl-6">${d.extraLinks.map(el=>`<a href="${esc(el.url)}" target="_blank" rel="noopener" class="text-[11px] px-2 py-0.5 rounded-md bg-white border border-[#DFD8CA] text-[#2E4A62] font-medium no-underline">${esc(el.label)} ↗</a>`).join('')}</div>`:''}</div>`).join('')}</div>
+              ` : ''}
+            </div>
           </section>
           <section class="card-surface rounded-2xl p-3.5 space-y-2.5">
             <h2 class="text-sm font-semibold">⏱️ 到機場時間倒推表（${cfg.flight}）</h2>
