@@ -125,7 +125,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.8</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.9</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -2121,6 +2121,8 @@
 
     function renderExpenses() {
       const rate = TRIP.rate || 0.2075, preRows = TRIP.expenses.slice(1), preTotal = Number(TRIP.expenses[0]?.twd || 0);
+      const isExpSection = e => !e.currency && (e.orig === null || e.orig === '') && (e.twd === null || e.twd === '') && !e.status;
+      const preItemRows = preRows.filter(e => !isExpSection(e));
       const onsite = (TRIP.onsiteExpenses || []).map((e, idx) => ({
         ...e,
         _idx: idx,
@@ -2160,7 +2162,7 @@
           ` : ''}
         `;
       } else if (state.expSub === 'pretrip') {
-        bodyHtml = `<div class="space-y-2">${preRows.map(e => `<div class="card-surface rounded-2xl p-3"><div class="flex justify-between gap-2"><p class="text-xs font-semibold">${esc(e.item)}</p><div class="text-right shrink-0"><p class="text-xs font-mono font-bold">NT$${fmtNum(e.twd)}</p>${e.currency==='JPY'?`<p class="text-[11px] font-mono text-[#6B655B]">¥${fmtNum(e.orig)}</p>`:''}</div></div><div class="mt-1">${statusBadge(e.status)}</div>${e.note?`<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed">${esc(e.note)}</p>`:''}</div>`).join('')}</div>`;
+        bodyHtml = `<div class="space-y-2">${preRows.map(e => isExpSection(e) ? `<div class="pt-2 pb-0.5 px-1"><p class="text-xs font-bold text-[#C24B38]">${esc(e.item)}</p></div>` : `<div class="card-surface rounded-2xl p-3"><div class="flex justify-between gap-2"><p class="text-xs font-semibold">${esc(e.item)}</p><div class="text-right shrink-0"><p class="text-xs font-mono font-bold">NT$${fmtNum(e.twd)}</p>${e.currency==='JPY'?`<p class="text-[11px] font-mono text-[#6B655B]">¥${fmtNum(e.orig)}</p>`:''}</div></div><div class="mt-1">${statusBadge(e.status)}</div>${e.note?`<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed">${esc(e.note)}</p>`:''}</div>`).join('')}</div>`;
       } else if (state.expSub === 'onsite') {
         const visibleGroups = state.expDayFilter === 'ALL' ? activeGroups : activeGroups.filter(g => g.key === state.expDayFilter);
         const receiptCount = Object.keys(receiptCache).length;
@@ -2239,10 +2241,50 @@
           </div>
         ` : '<div class="card-surface rounded-2xl p-4 text-center text-xs text-[#8C8476]">尚無現場記帳項目，點上方「📷 拍照記帳」或「＋ 記一筆」開始記錄！</div>';
       } else {
-        bodyHtml = `<div class="card-surface rounded-2xl p-3.5 space-y-2"><h3 class="text-xs font-semibold">湘南預算＆未計入項目（費用記錄 H:L）</h3>${TRIP.shonan.filter(s=>s.item).map(s=>{const nj=typeof s.jpy==='number'&&!Number.isNaN(s.jpy),nt=typeof s.twd==='number'&&!Number.isNaN(s.twd);if(!nj&&!nt)return `<div class="pt-2 pb-0.5 text-[11px] font-bold text-[#C24B38] border-t border-[#E5DFD3] mt-1">${esc(s.item)}</div>`;const showJpy=nj&&!(s.item.includes('台灣')&&s.jpy===s.twd);return `<div class="flex justify-between gap-2 py-1.5 border-b border-[#F2EFE8] last:border-0"><div class="min-w-0"><p class="text-xs font-medium">${esc(s.item)}</p><p class="text-[11px] text-[#6B655B]">${esc(s.detail)}</p></div><div class="text-right shrink-0 font-mono text-xs">${showJpy?`<p class="font-semibold">${s.item.includes('匯率')?s.jpy:'¥'+fmtNum(s.jpy)}</p>`:''}${nt?`<p class="text-[11px] text-[#6B655B]">NT$${fmtNum(s.twd)}</p>`:''}</div></div>`;}).join('')}</div>`;
+        const shonanItems = TRIP.shonan.filter(s => s.item);
+        const overviewIdx = shonanItems.findIndex(s => s.item.includes('預算總覽'));
+        const surfRows = overviewIdx >= 0 ? shonanItems.slice(0, overviewIdx) : shonanItems;
+        const catRows = overviewIdx >= 0 ? shonanItems.slice(overviewIdx + 1) : [];
+        const fmtPct = v => {
+          if (typeof v === 'number' && !Number.isNaN(v)) return `${(v <= 1 ? v * 100 : v).toFixed(1)}%`;
+          return String(v || '').trim();
+        };
+        const renderSurfCard = s => {
+          const nj = typeof s.jpy === 'number' && !Number.isNaN(s.jpy), nt = typeof s.twd === 'number' && !Number.isNaN(s.twd);
+          if (!nj && !nt) return `<div class="pt-2 pb-0.5 text-[11px] font-bold text-[#C24B38] border-t border-[#E5DFD3] mt-1">${esc(s.item)}</div>`;
+          const showJpy = nj && !(s.item.includes('台灣') && s.jpy === s.twd);
+          return `<div class="flex justify-between gap-2 py-1.5 border-b border-[#F2EFE8] last:border-0"><div class="min-w-0"><p class="text-xs font-medium">${esc(s.item)}</p>${s.detail?`<p class="text-[11px] text-[#6B655B]">${esc(s.detail)}</p>`:''}</div><div class="text-right shrink-0 font-mono text-xs">${showJpy?`<p class="font-semibold">${s.item.includes('匯率')?s.jpy:'¥'+fmtNum(s.jpy)}</p>`:''}${nt?`<p class="text-[11px] text-[#6B655B]">NT$${fmtNum(s.twd)}</p>`:''}</div></div>`;
+        };
+        const renderCatRow = s => {
+          const pctStr = fmtPct(s.jpy);
+          const pctNum = typeof s.jpy === 'number' ? Math.min(100, Math.round((s.jpy <= 1 ? s.jpy * 100 : s.jpy))) : 0;
+          const isSummary = s.item.includes('合計') || s.item.includes('核對');
+          const twdDisp = (typeof s.twd === 'number' && !Number.isNaN(s.twd)) ? `NT$${fmtNum(s.twd)}` : esc(String(s.twd || ''));
+          return `
+            <div class="py-1.5 border-b border-[#F2EFE8] last:border-0 ${isSummary ? 'bg-[#FAF7F0] -mx-1.5 px-1.5 rounded-lg' : ''}">
+              <div class="flex justify-between items-start gap-2">
+                <div class="min-w-0">
+                  <p class="text-xs ${isSummary ? 'font-bold text-[#1F1E1C]' : 'font-medium'}">${esc(s.item)}</p>
+                  ${s.detail ? `<p class="text-[11px] text-[#6B655B]">${esc(s.detail)}</p>` : ''}
+                </div>
+                <div class="text-right shrink-0 font-mono text-xs">
+                  <p class="font-semibold ${s.item.includes('核對') ? 'text-[#2F5B48]' : 'text-[#1F1E1C]'}">${twdDisp}</p>
+                  ${pctStr ? `<p class="text-[11px] text-[#C24B38] font-semibold">${esc(pctStr)}</p>` : ''}
+                </div>
+              </div>
+              ${!isSummary && pctNum > 0 ? `<div class="mt-1.5 w-full h-1.5 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#2E4A62]" style="width:${pctNum}%"></div></div>` : ''}
+            </div>
+          `;
+        };
+        bodyHtml = `
+          <div class="space-y-3">
+            ${catRows.length ? `<div class="card-surface rounded-2xl p-3.5 space-y-1.5"><h3 class="text-xs font-semibold text-[#C24B38]">預算總覽｜分類占比</h3>${catRows.map(renderCatRow).join('')}</div>` : ''}
+            <div class="card-surface rounded-2xl p-3.5 space-y-1.5"><h3 class="text-xs font-semibold">湘南衝浪費用明細（費用記錄 H:L）</h3>${surfRows.map(renderSurfCard).join('')}</div>
+          </div>
+        `;
       }
 
-      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">累計總花費（行前＋日本現場）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">行前預定</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal)}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場記帳</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteTotal)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">湘南預算</button></div>${bodyHtml}</div>`;
+      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">累計總花費（固定預算＋日本現場）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">行前／固定預算</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal)}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場記帳</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteTotal)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preItemRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">分類＆湘南</button></div>${bodyHtml}</div>`;
     }
 
     // ---- TAB 5: PROMOS ----
