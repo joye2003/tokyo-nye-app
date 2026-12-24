@@ -125,7 +125,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v5.9</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.0</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -292,7 +292,7 @@
             </label>
             <label class="block">
               <span class="text-[#6B655B] block mb-1">類別</span>
-              <select id="exp-cat" class="w-full h-9 bg-white border border-[#DFD8CA] rounded-lg px-2.5 text-xs">
+              <select id="exp-cat" onchange="updateExpPoolHint()" class="w-full h-9 bg-white border border-[#DFD8CA] rounded-lg px-2.5 text-xs">
                 <option value="餐飲">餐飲</option><option value="購物">購物</option>
                 <option value="交通">交通</option><option value="體驗">體驗</option>
                 <option value="其他">其他</option>
@@ -331,6 +331,11 @@
               <input id="exp-note" type="text" placeholder="五反田本店" class="w-full h-9 bg-white border border-[#DFD8CA] rounded-lg px-2.5 text-xs" />
             </label>
           </div>
+          <div id="exp-pool-hint" class="rounded-xl p-2.5 text-[11px] leading-snug bg-[#E6F0EB] text-[#2F5B48]"></div>
+          <label id="exp-trans-pool-wrap" class="hidden items-center gap-2 text-[11px] text-[#1F1E1C] bg-white border border-[#DFD8CA] rounded-xl px-3 py-2 cursor-pointer">
+            <input id="exp-trans-pool" type="checkbox" checked class="accent-[#2E4A62]" />
+            <span>計入「市區交通預算池」（機場接駁等已另列項目可取消勾選）</span>
+          </label>
           <div class="flex gap-2 mt-1">
             <button id="exp-save-btn" onclick="saveNewExpense()" class="flex-1 py-2.5 rounded-xl bg-[#C24B38] text-white font-semibold text-xs hover:opacity-95 transition cursor-pointer">儲存並同步至「日本現場記帳」</button>
             <button id="exp-skip-btn" onclick="checkOnlyWithoutExpense()" class="hidden px-3 py-2.5 rounded-xl bg-white border border-[#DFD8CA] text-[#5E584F] font-medium text-xs cursor-pointer shrink-0">只打勾不記帳</button>
@@ -2119,19 +2124,103 @@
     ];
     function toggleExpDay(key) { state.expCollapsed[key] = !state.expCollapsed[key]; render(); }
 
-    function renderExpenses() {
-      const rate = TRIP.rate || 0.2075, preRows = TRIP.expenses.slice(1), preTotal = Number(TRIP.expenses[0]?.twd || 0);
-      const isExpSection = e => !e.currency && (e.orig === null || e.orig === '') && (e.twd === null || e.twd === '') && !e.status;
-      const preItemRows = preRows.filter(e => !isExpSection(e));
-      const onsite = (TRIP.onsiteExpenses || []).map((e, idx) => ({
+    function computeBudgetPools() {
+      const rate = TRIP.rate || 0.2075;
+      const preRows = TRIP.expenses.slice(1);
+      const preTotal = Number(TRIP.expenses[0]?.twd || 0);
+      const foodCapRow = preRows.find(e => String(e.status || '').includes('預算上限') && String(e.item || '').includes('餐飲'));
+      const transCapRow = preRows.find(e => String(e.status || '').includes('預算上限') && String(e.item || '').includes('交通'));
+      const foodCapTwd = Number(foodCapRow?.twd || 5000);
+      const transCapJpy = Number(transCapRow?.orig || 5600);
+      const transCapTwd = Number(transCapRow?.twd || Math.round(transCapJpy * rate));
+      const fixedNonPool = Math.max(0, preTotal - foodCapTwd - transCapTwd);
+
+      const rawOnsite = (TRIP.onsiteExpenses || []).map((e, idx) => ({
         ...e,
         _idx: idx,
         normDate: normalizeExpDate(e.date),
         twd: (typeof e.twd === 'number' && !Number.isNaN(e.twd)) ? e.twd : (e.currency === 'JPY' ? Math.round(e.orig * rate) : Math.round(e.orig))
       }));
-      const onsiteTotal = onsite.reduce((s, e) => s + e.twd, 0), grandTotal = preTotal + onsiteTotal;
+
+      // Chronological pass (oldest row first) so overflow tags match actual order
+      const chrono = [...rawOnsite].sort((a, b) => (a.row || 999999) - (b.row || 999999));
+      let foodSpentTwd = 0, transSpentJpy = 0, transSpentTwd = 0, extraSpentTwd = 0, onsiteRealTotal = 0;
+      const tagMap = {};
+      chrono.forEach(e => {
+        onsiteRealTotal += e.twd;
+        const isExtra = String(e.note || '').includes('[額外]');
+        let tag = { text: '額外計入', cls: 'bg-[#F8EAE6] text-[#B34332]' };
+        if (e.cat === '餐飲' && !isExtra) {
+          const prev = foodSpentTwd;
+          foodSpentTwd += e.twd;
+          if (foodSpentTwd <= foodCapTwd) tag = { text: '餐飲預算內', cls: 'bg-[#E6F0EB] text-[#2F5B48]' };
+          else tag = { text: `超支 +NT$${fmtNum(prev >= foodCapTwd ? e.twd : (foodSpentTwd - foodCapTwd))}`, cls: 'bg-[#C24B38] text-white' };
+        } else if (e.cat === '交通' && !isExtra) {
+          const jpy = e.currency === 'JPY' ? Number(e.orig || 0) : Math.round(e.twd / rate);
+          const prevJpy = transSpentJpy;
+          transSpentJpy += jpy;
+          transSpentTwd += e.twd;
+          if (transSpentJpy <= transCapJpy) tag = { text: '交通預算內', cls: 'bg-[#E6F0EB] text-[#2F5B48]' };
+          else tag = { text: `超支 +¥${fmtNum(prevJpy >= transCapJpy ? jpy : (transSpentJpy - transCapJpy))}`, cls: 'bg-[#C24B38] text-white' };
+        } else {
+          extraSpentTwd += e.twd;
+        }
+        tagMap[e._idx] = tag;
+      });
+
+      const onsite = rawOnsite.map(e => ({ ...e, poolTag: tagMap[e._idx] }));
+      const foodEffective = Math.max(foodCapTwd, foodSpentTwd);
+      const foodOver = Math.max(0, foodSpentTwd - foodCapTwd);
+      const foodRemain = Math.max(0, foodCapTwd - foodSpentTwd);
+      const transEffective = Math.max(transCapTwd, transSpentTwd);
+      const transOverJpy = Math.max(0, transSpentJpy - transCapJpy);
+      const transOverTwd = Math.max(0, transSpentTwd - transCapTwd);
+      const transRemainJpy = Math.max(0, transCapJpy - transSpentJpy);
+      const totalOver = foodOver + transOverTwd;
+      const grandTotal = fixedNonPool + foodEffective + transEffective + extraSpentTwd;
+
+      return {
+        rate, preRows, preTotal, onsite, onsiteRealTotal, grandTotal,
+        extraSpentTwd, totalOver,
+        foodCapTwd, foodSpentTwd, foodOver, foodRemain,
+        transCapJpy, transSpentJpy, transOverJpy, transRemainJpy
+      };
+    }
+
+    function renderExpenses() {
+      const bp = computeBudgetPools();
+      const { rate, preRows, preTotal, onsite, onsiteRealTotal, grandTotal, extraSpentTwd, totalOver,
+              foodCapTwd, foodSpentTwd, foodOver, foodRemain, transCapJpy, transSpentJpy, transOverJpy, transRemainJpy } = bp;
+      const isExpSection = e => !e.currency && (e.orig === null || e.orig === '') && (e.twd === null || e.twd === '') && !e.status;
+      const preItemRows = preRows.filter(e => !isExpSection(e));
       const cats = ['餐飲', '購物', '交通', '體驗', '其他'];
       const catTotals = cats.map(c => ({ cat: c, twd: onsite.filter(e => e.cat === c).reduce((s, e) => s + e.twd, 0) })).filter(x => x.twd > 0);
+
+      const foodPct = foodCapTwd ? Math.min(100, Math.round((foodSpentTwd / foodCapTwd) * 100)) : 0;
+      const transPct = transCapJpy ? Math.min(100, Math.round((transSpentJpy / transCapJpy) * 100)) : 0;
+      const poolBarColor = pct => pct >= 100 ? 'bg-[#C24B38]' : (pct >= 80 ? 'bg-[#D97706]' : 'bg-[#3A6653]');
+      const poolCardHtml = `
+        <div class="card-surface rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-bold text-[#1F1E1C]">💧 即時預算池水位（超過才加進總花費）</h3>
+            <span class="text-[10px] text-[#8C8476] shrink-0">自動抓試算表上限</span>
+          </div>
+          <div>
+            <div class="flex justify-between items-baseline text-xs mb-1">
+              <span class="font-semibold">🍜 自理餐飲 <span class="font-mono font-normal text-[11px] text-[#6B655B]">NT$${fmtNum(foodSpentTwd)} / ${fmtNum(foodCapTwd)}</span></span>
+              <span class="font-mono font-bold ${foodOver > 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${foodOver > 0 ? `超支 +NT$${fmtNum(foodOver)}` : `剩 NT$${fmtNum(foodRemain)}`}</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full transition-all ${poolBarColor(foodPct)}" style="width:${foodPct}%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between items-baseline text-xs mb-1">
+              <span class="font-semibold">🚇 市區交通 <span class="font-mono font-normal text-[11px] text-[#6B655B]">¥${fmtNum(transSpentJpy)} / ¥${fmtNum(transCapJpy)}</span></span>
+              <span class="font-mono font-bold ${transOverJpy > 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${transOverJpy > 0 ? `超支 +¥${fmtNum(transOverJpy)}` : `剩 ¥${fmtNum(transRemainJpy)}`}</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full transition-all ${poolBarColor(transPct)}" style="width:${transPct}%"></div></div>
+          </div>
+        </div>
+      `;
 
       const knownKeys = EXP_DAY_META.map(d => d.key);
       const extraKeys = [...new Set(onsite.map(e => e.normDate).filter(d => !knownKeys.includes(d)))];
@@ -2147,15 +2236,16 @@
       let bodyHtml = '';
       if (state.expSub === 'overview') {
         bodyHtml = `
+          ${poolCardHtml}
           <div class="card-surface rounded-2xl p-3.5 space-y-3">
-            <div class="flex justify-between"><h3 class="text-xs font-semibold">日本現場花費分類</h3><span class="text-[11px] text-[#8C8476]">1 JPY = NT$${rate}</span></div>
-            ${catTotals.length ? catTotals.map(c => { const p = onsiteTotal ? Math.round((c.twd/onsiteTotal)*100) : 0; return `<div><div class="flex justify-between text-xs mb-1"><span>${c.cat}</span><span class="font-mono font-semibold">NT$${fmtNum(c.twd)} (${p}%)</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#2E4A62]" style="width:${p}%"></div></div></div>`; }).join('') : '<p class="text-xs text-[#8C8476]">尚無日本現場記帳資料，點「📷 拍照記帳」或「＋ 記一筆」即可統計。</p>'}
+            <div class="flex justify-between"><h3 class="text-xs font-semibold">日本現場花費分類（實付統計）</h3><span class="text-[11px] text-[#8C8476]">1 JPY = NT$${rate}</span></div>
+            ${catTotals.length ? catTotals.map(c => { const p = onsiteRealTotal ? Math.round((c.twd/onsiteRealTotal)*100) : 0; return `<div><div class="flex justify-between text-xs mb-1"><span>${c.cat}</span><span class="font-mono font-semibold">NT$${fmtNum(c.twd)} (${p}%)</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#2E4A62]" style="width:${p}%"></div></div></div>`; }).join('') : '<p class="text-xs text-[#8C8476]">尚無日本現場記帳資料，點「📷 拍照」或「＋ 記一筆」即可統計。</p>'}
           </div>
           ${activeGroups.length ? `
             <div class="card-surface rounded-2xl p-3.5 space-y-2">
               <h3 class="text-xs font-semibold">每日花費小計（點任一天看明細）</h3>
               ${activeGroups.map(g => {
-                const p = onsiteTotal ? Math.round((g.twdSum / onsiteTotal) * 100) : 0;
+                const p = onsiteRealTotal ? Math.round((g.twdSum / onsiteRealTotal) * 100) : 0;
                 return `<div onclick="state.expSub='onsite';state.expDayFilter='${esc(g.key)}';render()" class="py-1 cursor-pointer"><div class="flex justify-between text-xs mb-1"><span><b class="text-[#2E4A62] mr-1">${esc(g.badge)}</b>${esc(g.label)} (${g.rows.length})</span><span class="font-mono font-semibold text-[#C24B38]">NT$${fmtNum(g.twdSum)}</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#C24B38]" style="width:${p}%"></div></div></div>`;
               }).join('')}
             </div>
@@ -2180,6 +2270,7 @@
         `;
         bodyHtml = activeGroups.length ? `
           <div class="space-y-2.5">
+            ${poolCardHtml}
             ${receiptExportBar}
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button onclick="state.expDayFilter='ALL';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter==='ALL'?'bg-[#1F1E1C] text-white border-[#1F1E1C] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">全部 (${onsite.length})</button>
@@ -2216,6 +2307,7 @@
                             <div class="min-w-0 flex-1">
                               <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332] font-medium">${esc(e.cat)}</span>
+                                ${e.poolTag ? `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold ${e.poolTag.cls}">${esc(e.poolTag.text)}</span>` : ''}
                                 <span class="text-[11px] text-[#6B655B] truncate">${esc(e.pay)}</span>
                                 ${hasPhoto ? `<button onclick="openReceiptPhoto('${esc(e.date)}','${esc(e.item)}')" class="text-[10px] px-1.5 py-0.5 rounded bg-[#EEF5F1] border border-[#C5DDD0] text-[#2F5B48] font-semibold cursor-pointer">🧾 收據</button>` : ''}
                               </div>
@@ -2239,7 +2331,7 @@
               `;
             }).join('')}
           </div>
-        ` : '<div class="card-surface rounded-2xl p-4 text-center text-xs text-[#8C8476]">尚無現場記帳項目，點上方「📷 拍照記帳」或「＋ 記一筆」開始記錄！</div>';
+        ` : `<div class="space-y-2.5">${poolCardHtml}<div class="card-surface rounded-2xl p-4 text-center text-xs text-[#8C8476]">尚無現場記帳項目，點上方「📷 拍照」或「＋ 記一筆」開始記錄！</div></div>`;
       } else {
         const shonanItems = TRIP.shonan.filter(s => s.item);
         const overviewIdx = shonanItems.findIndex(s => s.item.includes('預算總覽'));
@@ -2284,7 +2376,7 @@
         `;
       }
 
-      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">累計總花費（固定預算＋日本現場）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">行前／固定預算</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal)}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場記帳</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteTotal)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preItemRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">分類＆湘南</button></div>${bodyHtml}</div>`;
+      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">預計總花費（預算封頂＋超支＋額外）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">固定＋預算池</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal + totalOver)}</p><p class="text-[10px] mt-0.5 ${totalOver > 0 ? 'text-[#FCA5A5]' : 'text-[#86EFAC]'}">${totalOver > 0 ? `含超支 +NT$${fmtNum(totalOver)}` : '預算池未超支'}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場實付</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteRealTotal)}</p><p class="text-[10px] text-[#C8BFB0] mt-0.5">含預算外 NT$${fmtNum(extraSpentTwd)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preItemRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">分類＆湘南</button></div>${bodyHtml}</div>`;
     }
 
     // ---- TAB 5: PROMOS ----
@@ -2409,6 +2501,7 @@
         if (parsed.pay) document.getElementById('exp-pay').value = parsed.pay;
         if (parsed.note) document.getElementById('exp-note').value = parsed.note;
         updateExpPreview();
+        updateExpPoolHint();
         document.getElementById('exp-photo-status').textContent = '✨ AI 已自動填入，確認後按儲存即可';
         showToast('收據辨識完成！請確認金額', 'Gemini AI');
       } catch (e) {
@@ -2430,6 +2523,30 @@
       const valid = ['12/31', '1/1', '1/2', '1/3', '1/4', '1/5', '1/6', '1/7', '1/8', '1/9'];
       return valid.includes(md) ? md : '行前';
     }
+    function updateExpPoolHint() {
+      const cat = document.getElementById('exp-cat').value;
+      const hint = document.getElementById('exp-pool-hint');
+      const tw = document.getElementById('exp-trans-pool-wrap');
+      if (!hint || !tw) return;
+      const bp = computeBudgetPools();
+      if (cat === '餐飲') {
+        tw.classList.add('hidden'); tw.classList.remove('flex');
+        hint.className = 'rounded-xl p-2.5 text-[11px] leading-snug bg-[#E6F0EB] text-[#2F5B48]';
+        hint.textContent = bp.foodRemain > 0
+          ? `🍜 優先扣除「餐飲預算池」（剩 NT$${fmtNum(bp.foodRemain)}），超過才會加進總花費。`
+          : `⚠️ 餐飲預算池已滿（已超支 NT$${fmtNum(bp.foodOver)}），這筆會直接加進總花費。`;
+      } else if (cat === '交通') {
+        tw.classList.remove('hidden'); tw.classList.add('flex');
+        hint.className = 'rounded-xl p-2.5 text-[11px] leading-snug bg-[#EEF3F6] text-[#2E4A62]';
+        hint.textContent = bp.transRemainJpy > 0
+          ? `🚇 預設扣除「市區交通池」（剩 ¥${fmtNum(bp.transRemainJpy)}），超過 ¥${fmtNum(bp.transCapJpy)} 才加進總花費。`
+          : `⚠️ 市區交通池已滿（已超支 ¥${fmtNum(bp.transOverJpy)}），這筆會直接加進總花費。`;
+      } else {
+        tw.classList.add('hidden'); tw.classList.remove('flex');
+        hint.className = 'rounded-xl p-2.5 text-[11px] leading-snug bg-[#FFF9EE] text-[#8F5614]';
+        hint.textContent = `🛍️「${cat}」屬於預算外支出，儲存後會直接加進預計總花費。`;
+      }
+    }
     function openExpenseModal(presetDate = null, keepReceipt = false) {
       pendingBuyItem = null;
       editingExpenseIdx = null;
@@ -2445,7 +2562,8 @@
       document.getElementById('exp-amt').value = '';
       document.getElementById('exp-cur').value = 'JPY';
       document.getElementById('exp-note').value = '';
-      const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview();
+      const tp = document.getElementById('exp-trans-pool'); if (tp) tp.checked = true;
+      const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview(); updateExpPoolHint();
     }
     function editOnsite(idx) {
       const target = TRIP.onsiteExpenses[idx];
@@ -2463,8 +2581,11 @@
       document.getElementById('exp-cur').value = target.currency || 'JPY';
       document.getElementById('exp-amt').value = target.orig || '';
       document.getElementById('exp-pay').value = target.pay || '熊本熊實體卡';
-      document.getElementById('exp-note').value = target.note || '';
-      const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview();
+      const rawNote = String(target.note || '');
+      const isExtra = rawNote.includes('[額外]');
+      const tp = document.getElementById('exp-trans-pool'); if (tp) tp.checked = !isExtra;
+      document.getElementById('exp-note').value = rawNote.replace(/\s*\[額外\]\s*/g, '').trim();
+      const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview(); updateExpPoolHint();
     }
     function openShoppingBuyModal(idx) {
       const item = (window._curChecklist || [])[idx];
@@ -2487,6 +2608,7 @@
       document.getElementById('exp-note').value = '來自採買清單';
       const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex');
       updateExpPreview();
+      updateExpPoolHint();
       setTimeout(() => document.getElementById('exp-amt')?.focus(), 60);
     }
     function closeExpenseModal() { pendingBuyItem = null; editingExpenseIdx = null; clearPendingReceipt(); const m = document.getElementById('expense-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
@@ -2504,7 +2626,11 @@
       const oldTarget = (editIdx !== null) ? TRIP.onsiteExpenses[editIdx] : null;
       const photoBlob = pendingReceiptBlob;
       const stayInChecklist = Boolean(linkedBuy);
-      const entry = { date: document.getElementById('exp-date').value, cat: document.getElementById('exp-cat').value, item, currency: document.getElementById('exp-cur').value, orig, pay: document.getElementById('exp-pay').value, note: document.getElementById('exp-note').value.trim() };
+      const cat = document.getElementById('exp-cat').value;
+      let note = document.getElementById('exp-note').value.trim().replace(/\s*\[額外\]\s*/g, '').trim();
+      const useTransPool = document.getElementById('exp-trans-pool')?.checked !== false;
+      if (cat === '交通' && !useTransPool) note = note ? `${note} [額外]` : '[額外]';
+      const entry = { date: document.getElementById('exp-date').value, cat, item, currency: document.getElementById('exp-cur').value, orig, pay: document.getElementById('exp-pay').value, note };
 
       if (photoBlob) await saveReceiptPhoto(entry.date, entry.item, photoBlob);
       if (oldTarget && editIdx !== null) {
