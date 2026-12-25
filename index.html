@@ -125,7 +125,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.0</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.1</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -1053,8 +1053,8 @@
         return '查看連結';
       };
 
-      const prep = (raw.prep || []).map(p => ({ ...p, sheet: '去程準備清單', col: 1, nameCol: 3, colLetter: 'A' }));
-      const shopping = (raw.shopping || []).map(s => ({ ...s, sheet: '採買清單', col: 1, nameCol: 3, colLetter: 'A' }));
+      const prep = (raw.prep || []).map(p => ({ ...p, is_section: Boolean(p.is_section && !p.when), sheet: '去程準備清單', col: 1, nameCol: 3, colLetter: 'A' }));
+      const shopping = (raw.shopping || []).map(s => ({ ...s, is_section: Boolean(s.is_section && ((!s.price && !s.priority) || s.priority === '提醒')), sheet: '採買清單', col: 1, nameCol: 3, colLetter: 'A' }));
       const taxfree = (raw.taxfree || []).map(t => ({ ...t, sheet: '日本退稅｜羽田', col: 1, nameCol: 3, colLetter: 'A' }));
 
       // Extract accommodation PDFs & PayPay guide from live synced sheet text
