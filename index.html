@@ -125,7 +125,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.3</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.4</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -921,7 +921,13 @@
     const COORDS = [
       ['Share Surf', 35.3133, 139.4760, '湘南'],
       ['EASY Surf', 35.3145, 139.4730, '湘南'],
+      ['江之島岩屋', 35.2985, 139.4756, '湘南'],
+      ['江の島岩屋', 35.2985, 139.4756, '湘南'],
+      ['稚兒之淵', 35.2991, 139.4744, '湘南'],
+      ['稚児ヶ淵', 35.2991, 139.4744, '湘南'],
       ['片瀨江之島', 35.3088, 139.4832, '湘南'],
+      ['江之島', 35.2998, 139.4800, '湘南'],
+      ['江の島', 35.2998, 139.4800, '湘南'],
       ['湘南', 35.3133, 139.4760, '湘南'],
       ['御岳山', 35.7828, 139.1496, '郊區'],
       ['Do-C Gotanda', 35.6260, 139.7248, '五反田'],
@@ -960,6 +966,8 @@
       ['蒲田', 35.5625, 139.7161, '其他'],
       ['皇居', 35.6812, 139.7671, '其他'],
       ['二子玉川', 35.6119, 139.6265, '其他'],
+      ['吉祥寺', 35.7031, 139.5798, '吉祥寺'],
+      ['吉卜力美術館', 35.6962, 139.5704, '其他'],
       ['三鷹', 35.6962, 139.5704, '其他'],
       ['南町田', 35.5114, 139.4706, '其他'],
       ['首都圏外郭放水路', 35.9977, 139.8117, '埼玉・春日部'],
@@ -1088,7 +1096,10 @@
 
       const itinerary = (raw.itinerary || []).map(x => {
         const loc = findLoc(`${x.title} ${x.place}`, `${x.note} ${x.link || ''}`);
-        const mapUrl = isMapUrl(x.link) ? x.link : (!isTbd(x.place) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanQuery(x.place))}` : null);
+        const destQuery = x.place && x.place.includes('→')
+          ? (cleanQuery(x.title).includes('江之島') ? cleanQuery(x.title) : cleanQuery(x.place.split('→').pop()))
+          : cleanQuery(x.place);
+        const mapUrl = isMapUrl(x.link) ? x.link : (!isTbd(x.place) && destQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destQuery)}` : null);
         const refUrl = (x.link && !isMapUrl(x.link)) ? x.link : null;
         return { ...x, lat: loc.lat, lng: loc.lng, area: loc.area, mapUrl, refUrl };
       });
@@ -1511,7 +1522,7 @@
         if (isRegional) fitCoords.push([a.from.lat, a.from.lng], [a.to.lat, a.to.lng]);
       });
 
-      const routePins = isRegional ? [] : (isModalMap ? primaryPins : tokyoPins.filter(p => p.badge !== '✈'));
+      const routePins = isRegional ? [] : (isModalMap ? primaryPins : (hasOutlier ? tokyoPins : primaryPins).filter(p => p.badge !== '✈'));
       if (showRoute && routePins.length > 1) {
         L.polyline(routePins.map(p => [p.lat, p.lng]), { color: isModalMap ? '#B87424' : '#C24B38', weight: 2.5, dashArray: '5 5', opacity: 0.8 }).addTo(layers);
       }
