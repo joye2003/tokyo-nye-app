@@ -125,7 +125,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.5</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.6</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -391,6 +391,13 @@
     const API_URL_KEY = 'tokyo_nye_api_url_v1';
     const CACHE_KEY = 'tokyo_nye_live_cache_v1';
     const LOCAL_PREF_KEY = 'tokyo_nye_local_prefs_v4';
+    const PENDING_OPS_KEY = 'tokyo_nye_pending_ops_v1';
+
+    let pendingOps = [];
+    try {
+      const savedOps = JSON.parse(localStorage.getItem(PENDING_OPS_KEY) || '[]');
+      if (Array.isArray(savedOps)) pendingOps = savedOps;
+    } catch (e) { pendingOps = []; }
 
     // Service Worker + seamless update reload
     if ('serviceWorker' in navigator) {
@@ -1254,13 +1261,13 @@
         }
       }
 
-      return {
+      const normalized = {
         updatedAt: raw.updatedAt || null,
         itinerary, explore, runs, localTodos,
         allInspiration: [...explore, ...runs, ...localTodos],
         expenses: raw.expenses || [],
         shonan: raw.shonan || [],
-        onsiteExpenses: raw.onsiteExpenses || [],
+        onsiteExpenses: (raw.onsiteExpenses || []).map(e => ({ ...e })),
         rate: raw.rate || 0.2075,
         prep, shopping, taxfree,
         promos: raw.promos || [],
@@ -1270,6 +1277,7 @@
         extractInlineUrls,
         labelForUrl
       };
+      return applyPendingOps(normalized);
     }
 
     function loadInitialData() {
@@ -1420,71 +1428,480 @@
       render();
     }
 
-    // ---- Live Two-Way Sync with Google Apps Script ----
-    async function syncFromSheet(manual = false) {
-      const url = getApiUrl();
+    // ---- Live Two-Way Sync & Offline Pending Queue ----
+    let _flushPromise = null;
+    let _syncPromise = null;
+    let _inFlightOpId = null;
+    let _lastSyncTimeText = '已就緒';
+    let _isOfflineState = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    let _lastAutoSyncAt = 0;
+
+    function makeOpId(prefix = 'op') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function savePendingOps() {
+      try { localStorage.setItem(PENDING_OPS_KEY, JSON.stringify(pendingOps)); } catch (e) {}
+      updateSyncBadge();
+    }
+
+    function updateSyncBadge(mode = null) {
+      const btn = document.getElementById('sync-btn');
       const lbl = document.getElementById('sync-label');
       const dot = document.getElementById('sync-dot');
+      if (!btn || !lbl || !dot) return;
+
+      const url = getApiUrl();
+      const count = pendingOps.length;
+      const baseBtn = 'flex items-center gap-1 text-xs px-2 py-1 rounded-full border transition cursor-pointer';
+
       if (!url) {
-        lbl.textContent = '未連線';
+        btn.className = `${baseBtn} bg-white border-[#ECCBC2] text-[#C24B38] hover:bg-[#F8EAE6]`;
         dot.className = 'w-1.5 h-1.5 rounded-full bg-[#C24B38]';
-        if (manual) openSettingsModal();
+        lbl.textContent = count > 0 ? `未連線(${count})` : '未連線';
         return;
       }
-      lbl.textContent = '同步中...';
-      try {
-        const res = await fetch(url, { method: 'GET', cache: 'no-store' });
-        const raw = await res.json();
-        if (raw && raw.itinerary) {
-          localStorage.setItem(CACHE_KEY, JSON.stringify(raw));
-          TRIP = normalizeData(raw);
-          scheduleAutoGeocode(TRIP.allInspiration);
-          if (!TRIP.itinerary.some(x => x.date === state.selectedDate)) {
-            state.selectedDate = detectInitialDate();
-            state.pocketDate = state.selectedDate;
-          }
-          const now = new Date();
-          lbl.textContent = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-          dot.className = 'w-1.5 h-1.5 rounded-full bg-[#3A6653]';
-          if (manual) showToast('已從 Google 試算表同步最新資料');
-          render();
-        }
-      } catch (e) {
-        lbl.textContent = '離線';
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-[#D97706]';
-        if (manual) showToast('目前無法連線，已顯示離線快取', '離線');
+      if (mode === 'syncing') {
+        btn.className = `${baseBtn} bg-[#EEF3F6] border-[#CFDCE5] text-[#2E4A62]`;
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-[#2E4A62] animate-pulse';
+        lbl.textContent = count > 0 ? `同步中(${count})` : '同步中...';
+        return;
       }
+      if (count > 0) {
+        btn.className = `${baseBtn} bg-[#FFF9EE] border-[#E8D5B5] text-[#B87424] font-semibold`;
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-[#D97706]';
+        lbl.textContent = `待同步 ${count}`;
+        return;
+      }
+      if (mode === 'offline' || _isOfflineState || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        btn.className = `${baseBtn} bg-white border-[#E8D5B5] text-[#B87424]`;
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-[#D97706]';
+        lbl.textContent = '離線';
+        return;
+      }
+      btn.className = `${baseBtn} bg-white border-[#E5DFD3] text-[#3A6653] hover:bg-[#F0ECE3]`;
+      dot.className = 'w-1.5 h-1.5 rounded-full bg-[#3A6653]';
+      lbl.textContent = _lastSyncTimeText;
+    }
+
+    function applyPendingOps(trip) {
+      if (!trip || !Array.isArray(pendingOps) || !pendingOps.length) return trip;
+      for (const op of pendingOps) {
+        const p = op.payload || {};
+        if (op.type === 'toggleCheck') {
+          const expected = String(p.expectedName || '').trim();
+          let list = null;
+          if (p.sheet === '每日行程' && Number(p.col) === 8) list = trip.explore;
+          else if (p.sheet === '每日行程' && Number(p.col) === 13) list = [...(trip.runs || []), ...(trip.localTodos || [])];
+          else if (p.sheet === '去程準備清單') list = trip.prep;
+          else if (p.sheet === '採買清單') list = trip.shopping;
+          else if (p.sheet === '日本退稅｜羽田') list = trip.taxfree;
+          if (list) {
+            const match = (expected && list.find(x => !x.is_section && String(x.name || x.item || '').trim() === expected))
+              || list.find(x => !x.is_section && Number(x.row) === Number(p.row));
+            if (match) {
+              match.done = Boolean(p.value);
+              match._pending = true;
+            }
+          }
+        } else if (op.type === 'deleteExpense') {
+          const expected = String(p.expectedName || '').trim();
+          const rowNum = Number(p.row || 0);
+          let idx = -1;
+          if (rowNum > 0) {
+            idx = (trip.onsiteExpenses || []).findIndex(e => Number(e.row) === rowNum && (!expected || String(e.item || '').trim() === expected));
+          }
+          if (idx === -1 && expected) {
+            idx = (trip.onsiteExpenses || []).findIndex(e => String(e.item || '').trim() === expected);
+          }
+          if (idx >= 0) trip.onsiteExpenses.splice(idx, 1);
+        } else if (op.type === 'addExpense') {
+          const cid = op.clientId || op.id;
+          if (!(trip.onsiteExpenses || []).some(e => e._clientId === cid)) {
+            const rate = trip.rate || 0.2075;
+            const orig = Number(p.orig || 0);
+            const cur = String(p.currency || 'JPY').trim();
+            const twd = cur === 'JPY' ? Math.round(orig * rate) : Math.round(orig);
+            trip.onsiteExpenses.unshift({
+              row: 0,
+              id: cid,
+              _clientId: cid,
+              _pending: true,
+              date: p.date || '',
+              item: p.item || '',
+              cat: p.cat || '其他',
+              currency: cur,
+              orig,
+              twd,
+              pay: p.pay || '',
+              note: p.note || ''
+            });
+          }
+        }
+      }
+      return trip;
+    }
+
+    function patchRawCacheWithOp(op, res = {}) {
+      if (!LAST_RAW_DATA || !op) return;
+      const p = op.payload || {};
+      let mutated = false;
+      if (op.type === 'toggleCheck') {
+        const expected = String(p.expectedName || '').trim();
+        let arr = null;
+        if (p.sheet === '每日行程' && Number(p.col) === 8) arr = LAST_RAW_DATA.shops;
+        else if (p.sheet === '每日行程' && Number(p.col) === 13) arr = LAST_RAW_DATA.runs;
+        else if (p.sheet === '去程準備清單') arr = LAST_RAW_DATA.prep;
+        else if (p.sheet === '採買清單') arr = LAST_RAW_DATA.shopping;
+        else if (p.sheet === '日本退稅｜羽田') arr = LAST_RAW_DATA.taxfree;
+        if (Array.isArray(arr)) {
+          const match = (expected && arr.find(x => !x.is_section && String(x.name || x.item || '').trim() === expected))
+            || arr.find(x => !x.is_section && Number(x.row) === Number(p.row));
+          if (match) {
+            match.done = Boolean(p.value);
+            if (res && res.shifted && res.actualRow) match.row = Number(res.actualRow);
+            mutated = true;
+          }
+        }
+      } else if (op.type === 'deleteExpense' && Array.isArray(LAST_RAW_DATA.onsiteExpenses)) {
+        const expected = String(p.expectedName || '').trim();
+        const rowNum = Number(p.row || 0);
+        let idx = -1;
+        if (rowNum > 0) {
+          idx = LAST_RAW_DATA.onsiteExpenses.findIndex(e => Number(e.row) === rowNum && (!expected || String(e.item || '').trim() === expected));
+        }
+        if (idx === -1 && expected) {
+          idx = LAST_RAW_DATA.onsiteExpenses.findIndex(e => String(e.item || '').trim() === expected);
+        }
+        if (idx >= 0) {
+          LAST_RAW_DATA.onsiteExpenses.splice(idx, 1);
+          mutated = true;
+        }
+      } else if (op.type === 'addExpense') {
+        if (!Array.isArray(LAST_RAW_DATA.onsiteExpenses)) LAST_RAW_DATA.onsiteExpenses = [];
+        const newRow = Number(res && res.row ? res.row : 0);
+        const rate = LAST_RAW_DATA.rate || 0.2075;
+        const orig = Number(p.orig || 0);
+        const cur = String(p.currency || 'JPY').trim();
+        const twd = cur === 'JPY' ? Math.round(orig * rate) : Math.round(orig);
+        LAST_RAW_DATA.onsiteExpenses.push({
+          row: newRow,
+          id: newRow ? `sheet_${newRow}` : (op.clientId || op.id),
+          date: p.date || '',
+          item: p.item || '',
+          cat: p.cat || '其他',
+          currency: cur,
+          orig,
+          twd,
+          pay: p.pay || '',
+          note: p.note || ''
+        });
+        mutated = true;
+      }
+      if (mutated) {
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(LAST_RAW_DATA)); } catch (e) {}
+      }
+    }
+
+    function enqueueToggleCheck(item, nextVal) {
+      const expectedName = String(item.name || item.item || '').trim();
+      const key = `${item.sheet}|${Number(item.col)}|${expectedName}`;
+      const existing = pendingOps.find(op => op.type === 'toggleCheck' && op.key === key && op.id !== _inFlightOpId);
+      if (existing) {
+        existing.payload.value = Boolean(nextVal);
+        existing.payload.row = item.row;
+        existing.createdAt = Date.now();
+      } else {
+        pendingOps.push({
+          id: makeOpId('chk'),
+          type: 'toggleCheck',
+          key,
+          payload: {
+            action: 'toggleCheck',
+            sheet: item.sheet,
+            row: item.row,
+            col: item.col,
+            nameCol: item.nameCol,
+            expectedName,
+            value: Boolean(nextVal)
+          },
+          createdAt: Date.now()
+        });
+      }
+      savePendingOps();
+    }
+
+    function enqueueAddExpense(entry) {
+      const clientId = makeOpId('loc');
+      pendingOps.push({
+        id: makeOpId('add'),
+        type: 'addExpense',
+        key: clientId,
+        clientId,
+        payload: { action: 'addExpense', ...entry },
+        createdAt: Date.now()
+      });
+      savePendingOps();
+      return clientId;
+    }
+
+    function enqueueEditExpense(oldTarget, entry) {
+      if (oldTarget && oldTarget._clientId) {
+        const localOp = pendingOps.find(op => op.type === 'addExpense' && op.clientId === oldTarget._clientId && op.id !== _inFlightOpId);
+        if (localOp) {
+          localOp.payload = { action: 'addExpense', ...entry };
+          localOp.createdAt = Date.now();
+          savePendingOps();
+          return localOp.clientId;
+        }
+      }
+      if (oldTarget && (oldTarget.row || oldTarget.item)) {
+        pendingOps.push({
+          id: makeOpId('del'),
+          type: 'deleteExpense',
+          key: `del_${oldTarget.row || 0}_${oldTarget.item || ''}`,
+          payload: { action: 'deleteExpense', row: oldTarget.row || 0, expectedName: oldTarget.item || '' },
+          createdAt: Date.now()
+        });
+      }
+      return enqueueAddExpense(entry);
+    }
+
+    function enqueueDeleteExpense(target) {
+      if (target && target._clientId) {
+        const idx = pendingOps.findIndex(op => op.type === 'addExpense' && op.clientId === target._clientId && op.id !== _inFlightOpId);
+        if (idx >= 0) {
+          pendingOps.splice(idx, 1);
+          savePendingOps();
+          return { cancelledLocal: true };
+        }
+      }
+      pendingOps.push({
+        id: makeOpId('del'),
+        type: 'deleteExpense',
+        key: `del_${target.row || 0}_${target.item || ''}`,
+        payload: { action: 'deleteExpense', row: target.row || 0, expectedName: target.item || '' },
+        createdAt: Date.now()
+      });
+      savePendingOps();
+      return { cancelledLocal: false };
     }
 
     async function postSheet(payload) {
       const url = getApiUrl();
       if (!url) return { ok: false, offline: true };
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json();
     }
+
+    async function flushPendingOps({ silent = false } = {}) {
+      if (_flushPromise) return _flushPromise;
+      const run = async () => {
+        const url = getApiUrl();
+        if (!url || !pendingOps.length) {
+          updateSyncBadge();
+          return { flushed: 0, failed: 0, remaining: pendingOps.length, shifted: false, offline: !url };
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          _isOfflineState = true;
+          updateSyncBadge('offline');
+          return { flushed: 0, failed: 0, remaining: pendingOps.length, shifted: false, offline: true };
+        }
+
+        updateSyncBadge('syncing');
+        let flushed = 0, failed = 0, shifted = false, offline = false;
+
+        while (pendingOps.length > 0) {
+          const op = pendingOps[0];
+          _inFlightOpId = op.id;
+          try {
+            const res = await postSheet(op.payload);
+            _inFlightOpId = null;
+            if (res && res.offline) {
+              offline = true;
+              break;
+            }
+            if (res && res.ok) {
+              pendingOps = pendingOps.filter(x => x.id !== op.id);
+              savePendingOps();
+              if (pendingOps.length > 0) updateSyncBadge('syncing');
+              patchRawCacheWithOp(op, res);
+              flushed++;
+              if (res.shifted) shifted = true;
+            } else {
+              // Explicit server rejection -> drop invalid op and re-derive TRIP from server cache + remaining ops
+              pendingOps = pendingOps.filter(x => x.id !== op.id);
+              savePendingOps();
+              if (pendingOps.length > 0) updateSyncBadge('syncing');
+              failed++;
+              showToast((res && res.error) ? res.error : '寫回失敗，已還原該項目', '錯誤');
+            }
+          } catch (e) {
+            // Network/transient failure -> keep op queued for retry, preserve local overlay
+            _inFlightOpId = null;
+            _isOfflineState = true;
+            offline = true;
+            break;
+          }
+        }
+
+        _inFlightOpId = null;
+        if ((flushed > 0 || failed > 0) && LAST_RAW_DATA) {
+          TRIP = normalizeData(LAST_RAW_DATA);
+          render();
+        }
+        if (!offline && flushed > 0) _isOfflineState = false;
+        updateSyncBadge(offline ? 'offline' : null);
+        if (!silent && flushed > 0 && pendingOps.length === 0) {
+          showToast(`已補同步 ${flushed} 筆離線變更`);
+        }
+        return { flushed, failed, remaining: pendingOps.length, shifted, offline };
+      };
+      _flushPromise = run().finally(() => { _flushPromise = null; });
+      return _flushPromise;
+    }
+
+    async function syncFromSheet(manual = false) {
+      if (_syncPromise) return _syncPromise;
+      const run = async () => {
+        const url = getApiUrl();
+        if (!url) {
+          updateSyncBadge();
+          if (manual) openSettingsModal();
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          _isOfflineState = true;
+          updateSyncBadge('offline');
+          if (manual) showToast(pendingOps.length ? `目前離線，尚有 ${pendingOps.length} 筆待同步（已安全存於本機）` : '目前無法連線，已顯示離線快取', '離線');
+          return;
+        }
+
+        // Push-before-pull: flush local offline queue before pulling sheet state
+        let pushedCount = 0;
+        if (pendingOps.length > 0) {
+          const pushRes = await flushPendingOps({ silent: true });
+          pushedCount = pushRes.flushed;
+          if (pushRes.offline) {
+            _isOfflineState = true;
+            updateSyncBadge('offline');
+            if (manual) showToast(`目前無法連線，尚有 ${pendingOps.length} 筆待同步（已安全存於本機）`, '離線');
+            return;
+          }
+        }
+
+        updateSyncBadge('syncing');
+        try {
+          const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const raw = await res.json();
+          if (raw && raw.itinerary) {
+            _isOfflineState = false;
+            localStorage.setItem(CACHE_KEY, JSON.stringify(raw));
+            TRIP = normalizeData(raw);
+            scheduleAutoGeocode(TRIP.allInspiration);
+            if (!TRIP.itinerary.some(x => x.date === state.selectedDate)) {
+              state.selectedDate = detectInitialDate();
+              state.pocketDate = state.selectedDate;
+            }
+            const now = new Date();
+            _lastSyncTimeText = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+            _lastAutoSyncAt = Date.now();
+            updateSyncBadge();
+            if (pushedCount > 0 && pendingOps.length === 0) {
+              showToast(`已補同步 ${pushedCount} 筆並更新試算表`);
+            } else if (manual) {
+              showToast('已從 Google 試算表同步最新資料');
+            }
+            render();
+            // If user enqueued new ops while GET was in flight, flush them right away
+            if (pendingOps.length > 0 && navigator.onLine !== false) {
+              flushPendingOps({ silent: true });
+            }
+          }
+        } catch (e) {
+          _isOfflineState = true;
+          updateSyncBadge('offline');
+          if (manual) showToast(pendingOps.length ? `目前無法連線，尚有 ${pendingOps.length} 筆待同步（已安全存於本機）` : '目前無法連線，已顯示離線快取', '離線');
+        }
+      };
+      _syncPromise = run().finally(() => { _syncPromise = null; });
+      return _syncPromise;
+    }
+
+    function triggerAutoSync(forceIfPending = true) {
+      if (!getApiUrl() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        _isOfflineState = true;
+        updateSyncBadge('offline');
+        return;
+      }
+      _isOfflineState = false;
+      const now = Date.now();
+      if (pendingOps.length > 0 && forceIfPending) {
+        _lastAutoSyncAt = now;
+        syncFromSheet(false);
+        return;
+      }
+      if (now - _lastAutoSyncAt > 15000) {
+        _lastAutoSyncAt = now;
+        syncFromSheet(false);
+      } else {
+        updateSyncBadge();
+      }
+    }
+
+    window.addEventListener('online', () => {
+      _isOfflineState = false;
+      updateSyncBadge();
+      triggerAutoSync(true);
+    });
+    window.addEventListener('offline', () => {
+      _isOfflineState = true;
+      updateSyncBadge('offline');
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        triggerAutoSync(true);
+      }
+    });
+    window.addEventListener('pageshow', (ev) => {
+      if (ev.persisted) triggerAutoSync(true);
+    });
 
     async function toggleSheetItem(item, customToast = null) {
       if (!item) return;
       const nextVal = !item.done;
-      item.done = nextVal;
+      const label = `${item.sheet}!${item.colLetter}${item.row}`;
+
+      enqueueToggleCheck(item, nextVal);
+      if (LAST_RAW_DATA) {
+        TRIP = normalizeData(LAST_RAW_DATA);
+      } else {
+        item.done = nextVal;
+        item._pending = true;
+      }
       render();
 
-      const label = `${item.sheet}!${item.colLetter}${item.row}`;
       const url = getApiUrl();
       if (!url) { showToast(customToast || `本機暫存 ${label}`, '本機'); return; }
-      try {
-        const res = await postSheet({
-          action: 'toggleCheck', sheet: item.sheet, row: item.row, col: item.col,
-          nameCol: item.nameCol, expectedName: item.name || item.item, value: nextVal
-        });
-        if (res.ok) {
-          if (res.shifted) { item.row = res.actualRow; showToast(`列號已校準並同步至第 ${res.actualRow} 列`); syncFromSheet(false); }
-          else showToast(customToast || `已寫回 ${label} → ${nextVal ? 'TRUE' : 'FALSE'}`);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        _isOfflineState = true;
+        updateSyncBadge('offline');
+        showToast(`已存本機，待連線自動同步（待同步 ${pendingOps.length} 筆）`, '離線暫存');
+        return;
+      }
+      const res = await flushPendingOps({ silent: true });
+      if (res.offline) {
+        showToast(`網路不穩，已存本機待同步（${pendingOps.length} 筆）`, '離線暫存');
+      } else if (res.failed === 0 && res.flushed > 0) {
+        if (res.shifted) {
+          showToast('列號已校準並同步完成');
+          syncFromSheet(false);
         } else {
-          item.done = !nextVal; render();
-          showToast(res.error || '寫回失敗，請重新同步', '錯誤');
+          showToast(customToast || `已寫回 ${label} → ${nextVal ? 'TRUE' : 'FALSE'}`);
         }
-      } catch (e) { showToast('網路不穩，請稍後重新同步', '離線'); }
+      }
     }
 
     function toggleInspirationVisited(uid) {
@@ -1786,7 +2203,7 @@
       if (leg === 'outbound') {
         steps = cfg.steps.map(s => ({ key: s.id, done: Boolean(localPrefs.localChecks[s.id]), title: s.title, desc: s.desc, badge: '去程流程', sheetSync: false }));
       } else {
-        const tfSteps = (TRIP.taxfree || []).map((t, idx) => ({ key: `tf_${t.row}`, done: t.done, title: t.item, desc: t.detail, badge: t.when || '羽田退稅', sheetSync: true, tfIdx: idx, link: t.link, source: t.source }));
+        const tfSteps = (TRIP.taxfree || []).map((t, idx) => ({ key: `tf_${t.row}`, done: t.done, pending: Boolean(t._pending), title: t.item, desc: t.detail, badge: t.when || '羽田退稅', sheetSync: true, tfIdx: idx, link: t.link, source: t.source }));
         steps = [
           { key: 'rt_checkin', done: Boolean(localPrefs.localChecks['rt_checkin']), title: '長榮線上報到（1/7 10:25 起）並核對 BR189 登機門', desc: '確認 1/9 當日看板為 T3 A 區櫃台。', badge: '出發前 48h', sheetSync: false },
           ...tfSteps,
@@ -1897,7 +2314,7 @@
           <section class="rounded-2xl bg-[#F8EAE6] border border-[#ECCBC2] p-3.5 space-y-2"><h2 class="text-sm font-semibold text-[#7D2C1E]">⚠️ 行李與安檢必看提醒</h2>${cfg.alerts.map(a => `<div class="bg-white/80 rounded-xl p-2.5 flex items-start gap-2"><span class="text-base mt-0.5">${a.icon}</span><div class="min-w-0"><p class="text-xs font-semibold">${a.title}</p><p class="text-[11px] text-[#5E584F] mt-0.5 leading-relaxed">${esc(a.desc)}</p></div></div>`).join('')}</section>
           <section class="card-surface rounded-2xl p-3.5 space-y-3">
             <div><div class="flex justify-between text-xs mb-1.5"><h2 class="text-sm font-semibold">✅ ${leg==='outbound'?'去程登機流程檢核':'回程羽田退稅＆登機檢核'}</h2><span class="font-mono font-semibold text-[#3A6653]">${doneSteps}/${steps.length} (${pct}%)</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#3A6653]" style="width:${pct}%"></div></div>${leg==='return'?'<p class="text-[11px] text-[#6B655B] mt-1.5">已自動串聯「日本退稅｜羽田」分頁，打勾即時寫回試算表</p>':''}</div>
-            <div class="space-y-2">${steps.map(s => `<div class="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#EAE4D7] flex items-start gap-2.5 ${s.done?'opacity-60':''}"><button onclick="${s.sheetSync ? `toggleSheetItem(TRIP.taxfree[${s.tfIdx}])` : `toggleLocalBoardingCheck('${s.key}','${esc(s.title)}')`}" class="check-box mt-0.5 cursor-pointer ${s.done?'checked':''}">${s.done?'✓':''}</button><div class="flex-1 min-w-0"><div class="flex items-center gap-1.5 flex-wrap"><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#EFECE4] text-[#5E584F] font-medium">${esc(s.badge)}</span>${s.sheetSync?'<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F0EB] text-[#2F5B48] font-medium">同步試算表</span>':''}</div><p class="text-xs font-semibold mt-1 leading-snug ${s.done?'line-through':''}">${esc(s.title)}</p>${s.desc?`<p class="text-[11px] text-[#6B655B] mt-0.5 leading-relaxed break-words">${esc(s.desc)}</p>`:''}${s.link?`<a href="${esc(s.link)}" target="_blank" rel="noopener" class="inline-block mt-1 text-[11px] text-[#2E4A62] font-medium no-underline">${esc(s.source||'官方來源')} ↗</a>`:''}</div></div>`).join('')}</div>
+            <div class="space-y-2">${steps.map(s => `<div class="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#EAE4D7] flex items-start gap-2.5 ${s.done?'opacity-60':''}"><button onclick="${s.sheetSync ? `toggleSheetItem(TRIP.taxfree[${s.tfIdx}])` : `toggleLocalBoardingCheck('${s.key}','${esc(s.title)}')`}" class="check-box mt-0.5 cursor-pointer ${s.done?'checked':''}">${s.done?'✓':''}</button><div class="flex-1 min-w-0"><div class="flex items-center gap-1.5 flex-wrap"><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#EFECE4] text-[#5E584F] font-medium">${esc(s.badge)}</span>${s.sheetSync?(s.pending?'<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFF9EE] border border-[#E8D5B5] text-[#B87424] font-semibold">待同步</span>':'<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F0EB] text-[#2F5B48] font-medium">同步試算表</span>'):''}</div><p class="text-xs font-semibold mt-1 leading-snug ${s.done?'line-through':''}">${esc(s.title)}</p>${s.desc?`<p class="text-[11px] text-[#6B655B] mt-0.5 leading-relaxed break-words">${esc(s.desc)}</p>`:''}${s.link?`<a href="${esc(s.link)}" target="_blank" rel="noopener" class="inline-block mt-1 text-[11px] text-[#2E4A62] font-medium no-underline">${esc(s.source||'官方來源')} ↗</a>`:''}</div></div>`).join('')}</div>
           </section>
         </div>
       `;
@@ -2135,6 +2552,7 @@
                   ${state.nearestMode && distLabel ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#EBF3FF] text-[#2563EB] font-semibold">📍 ${distLabel}</span>` : ''}
                   ${x.area ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(x.area)}</span>` : ''}
                   ${x.tag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332]">${esc(x.tag)}</span>` : ''}
+                  ${x._pending ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFF9EE] border border-[#E8D5B5] text-[#B87424] font-semibold">待同步</span>` : ''}
                 </div>
                 ${x.note ? `<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed break-words ${expanded ? '' : 'line-clamp-2'}">${esc(x.note)}</p>` : ''}
               </div>
@@ -2285,10 +2703,11 @@
             <button onclick="${checkClick}" class="check-box mt-0.5 cursor-pointer ${x.done?'checked':''}">${x.done?'✓':''}</button>
             <div class="flex-1 min-w-0">
               <p class="text-xs font-semibold leading-snug break-words ${x.done?'line-through':''}">${esc(x.item)}</p>
-              ${(x.price || subBadge) ? `
+              ${(x.price || subBadge || x._pending) ? `
                 <div class="mt-1 flex flex-wrap items-center gap-1.5">
                   ${x.price?`<span class="text-[11px] font-mono font-semibold text-[#2E4A62] bg-[#EEF3F6] px-1.5 py-0.5 rounded">${esc(x.price)}</span>`:''}
                   ${subBadge?`<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(subBadge)}</span>`:''}
+                  ${x._pending?`<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFF9EE] border border-[#E8D5B5] text-[#B87424] font-semibold">待同步</span>`:''}
                 </div>
               ` : ''}
               ${parsedText.cleanText?`<p class="text-xs text-[#6B655B] mt-1 leading-relaxed break-words">${esc(parsedText.cleanText)}</p>`:''}
@@ -2534,6 +2953,7 @@
                               <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332] font-medium">${esc(e.cat)}</span>
                                 ${e.poolTag ? `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold ${e.poolTag.cls}">${esc(e.poolTag.text)}</span>` : ''}
+                                ${e._pending ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFF9EE] border border-[#E8D5B5] text-[#B87424] font-semibold">待同步</span>` : ''}
                                 <span class="text-[11px] text-[#6B655B] truncate">${esc(e.pay)}</span>
                                 ${hasPhoto ? `<button onclick="openReceiptPhoto('${esc(e.date)}','${esc(e.item)}')" class="text-[10px] px-1.5 py-0.5 rounded bg-[#EEF5F1] border border-[#C5DDD0] text-[#2F5B48] font-semibold cursor-pointer">🧾 收據</button>` : ''}
                               </div>
@@ -2973,10 +3393,16 @@
       const entry = { date: document.getElementById('exp-date').value, cat, item, currency: document.getElementById('exp-cur').value, orig, pay: document.getElementById('exp-pay').value, note };
 
       if (photoBlob) await saveReceiptPhoto(entry.date, entry.item, photoBlob);
+      if (linkedBuy && !linkedBuy.done) {
+        enqueueToggleCheck(linkedBuy, true);
+      }
       if (oldTarget && editIdx !== null) {
-        TRIP.onsiteExpenses.splice(editIdx, 1, { ...entry, row: 0, id: 'tmp_' + Date.now() });
+        enqueueEditExpense(oldTarget, entry);
       } else {
-        TRIP.onsiteExpenses.unshift({ ...entry, row: 0, id: 'tmp_' + Date.now() });
+        enqueueAddExpense(entry);
+      }
+      if (LAST_RAW_DATA) {
+        TRIP = normalizeData(LAST_RAW_DATA);
       }
       state.expCollapsed[normalizeExpDate(entry.date)] = false;
       document.getElementById('exp-item').value = ''; document.getElementById('exp-amt').value = ''; document.getElementById('exp-note').value = '';
@@ -2984,23 +3410,45 @@
       if (!stayInChecklist) state.expSub = 'onsite';
       render();
 
-      if (linkedBuy && !linkedBuy.done) await toggleSheetItem(linkedBuy);
       if (!getApiUrl()) { showToast(`本機暫存：${item}`, '本機'); return; }
-      try {
-        if (oldTarget && oldTarget.row) {
-          await postSheet({ action: 'deleteExpense', row: oldTarget.row, expectedName: oldTarget.item });
-        }
-        const res = await postSheet({ action: 'addExpense', ...entry });
-        if (res.ok) { showToast(oldTarget ? '已更新記帳並同步' : `已記進總花費（第 ${res.row} 列）`); syncFromSheet(false); }
-        else showToast(res.error || '寫入失敗', '錯誤');
-      } catch (e) { showToast('網路不穩，請稍後再試', '離線'); }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        _isOfflineState = true;
+        updateSyncBadge('offline');
+        showToast(`已存本機，待連線自動同步（待同步 ${pendingOps.length} 筆）`, '離線暫存');
+        return;
+      }
+      const res = await flushPendingOps({ silent: true });
+      if (res.offline) {
+        showToast(`網路不穩，已存本機待同步（${pendingOps.length} 筆）`, '離線暫存');
+      } else if (res.failed === 0 && res.flushed > 0) {
+        showToast(oldTarget ? '已更新記帳並同步' : '已記進總花費並同步');
+        syncFromSheet(false);
+      }
     }
     async function deleteOnsite(idx) {
       const target = TRIP.onsiteExpenses[idx]; if (!target) return;
-      TRIP.onsiteExpenses.splice(idx, 1); render();
-      if (!getApiUrl() || !target.row) { showToast('已移除項目', '本機'); return; }
-      try { const res = await postSheet({ action: 'deleteExpense', row: target.row, expectedName: target.item }); if (res.ok) { showToast('已從「日本現場記帳」刪除'); syncFromSheet(false); } }
-      catch (e) { showToast('網路不穩，刪除失敗', '離線'); }
+      const queued = enqueueDeleteExpense(target);
+      if (LAST_RAW_DATA) {
+        TRIP = normalizeData(LAST_RAW_DATA);
+      } else {
+        TRIP.onsiteExpenses.splice(idx, 1);
+      }
+      render();
+      if (queued.cancelledLocal) { showToast('已移除待同步記帳', '本機'); return; }
+      if (!getApiUrl()) { showToast('已移除項目', '本機'); return; }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        _isOfflineState = true;
+        updateSyncBadge('offline');
+        showToast(`已暫存刪除，待連線自動同步（待同步 ${pendingOps.length} 筆）`, '離線暫存');
+        return;
+      }
+      const res = await flushPendingOps({ silent: true });
+      if (res.offline) {
+        showToast(`網路不穩，刪除已暫存待同步（${pendingOps.length} 筆）`, '離線暫存');
+      } else if (res.failed === 0 && res.flushed > 0) {
+        showToast('已從「日本現場記帳」刪除');
+        syncFromSheet(false);
+      }
     }
 
     function render() {
@@ -3064,6 +3512,7 @@
     }
 
     render();
+    updateSyncBadge();
     syncFromSheet(false);
     loadLocalVaultDocs();
     loadReceiptsMap();

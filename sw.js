@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tokyo-nye-pwa-v6.5';
+const CACHE_NAME = 'tokyo-nye-pwa-v6.6';
 const STATIC_ASSETS = [
   './',
   './index.html',
