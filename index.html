@@ -125,7 +125,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.4</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.5</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -1046,9 +1046,69 @@
       return '其他';
     }
 
+    function normMatchText(s) {
+      return String(s || '')
+        .replace(/[（(][^）)]*[）)]/g, ' ')
+        .toLowerCase()
+        .replace(/[【】\[\]「」『』]/g, ' ')
+        .replace(/渋谷/g, '澀谷')
+        .replace(/目黒/g, '目黑')
+        .replace(/の/g, '之')
+        .replace(/児/g, '兒')
+        .replace(/ヶ/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    function extractMatchKeys(name) {
+      const skipPrefixes = new Set(['首選', '備案', '交通', '日期比較', '敲定後再問 ai', '自己去抱石', '逛街候選', '不先排日']);
+      const parts = String(name || '').trim().split(/[｜|・]/).map(p => p.trim()).filter(Boolean);
+      const keys = [];
+      for (let i = 0; i < parts.length; i++) {
+        const p = normMatchText(parts[i]);
+        if (!p || skipPrefixes.has(p)) continue;
+        if (/^\d{1,2}\/\d{1,2}\b/.test(p)) continue;
+        if (i > 0 && (p.length < 4 || /^(ai|東京|日本|自由|備案|候選|夜景|海鮮|拉麵|餃子|硬幣戒指|外帶便當|立食烏龍麵|串燒居酒屋|定食)/.test(p))) continue;
+        if (p.length >= 3) {
+          keys.push(p);
+          const stripped = p.replace(/(?:東口店|西口店|本店|門市|店)$/, '').trim();
+          if (stripped.length >= 4 && stripped !== p) keys.push(stripped);
+        }
+        if (keys.length > 0) break;
+      }
+      return [...new Set(keys)];
+    }
+    function findScheduledDates(itemName, itinerary) {
+      const keys = extractMatchKeys(itemName);
+      if (!keys.length) return [];
+      const matched = [];
+      const seen = new Set();
+      for (const it of (itinerary || [])) {
+        if (!it.title || !it.date) continue;
+        const hay = normMatchText(`${it.title} ${it.place || ''}`);
+        if (keys.some(k => hay.includes(k))) {
+          const md = String(it.date).split(' ')[0];
+          if (!seen.has(md)) {
+            seen.add(md);
+            matched.push({ date: it.date, md });
+          }
+        }
+      }
+      return matched;
+    }
+
     let LAST_RAW_DATA = null;
     function normalizeData(raw) {
       LAST_RAW_DATA = raw;
+      const itinerary = (raw.itinerary || []).map(x => {
+        const loc = findLoc(`${x.title} ${x.place}`, `${x.note} ${x.link || ''}`);
+        const destQuery = x.place && x.place.includes('→')
+          ? (cleanQuery(x.title).includes('江之島') ? cleanQuery(x.title) : cleanQuery(x.place.split('→').pop()))
+          : cleanQuery(x.place);
+        const mapUrl = isMapUrl(x.link) ? x.link : (!isTbd(x.place) && destQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destQuery)}` : null);
+        const refUrl = (x.link && !isMapUrl(x.link)) ? x.link : null;
+        return { ...x, lat: loc.lat, lng: loc.lng, area: loc.area, mapUrl, refUrl };
+      });
+
       const explore = [];
       let curCat = 'shop';
       for (const s of (raw.shops || [])) {
@@ -1064,6 +1124,7 @@
         const rawLink = s.link || null;
         const mapUrl = isMapUrl(rawLink) ? rawLink : buildGoogleMapsUrl(name, loc);
         const refUrl = (rawLink && !isMapUrl(rawLink)) ? rawLink : null;
+        const sched = findScheduledDates(name, itinerary);
         explore.push({
           uid: `exp_${s.row}`, row: s.row, col: 8, nameCol: 9, sheet: '每日行程', colLetter: 'H',
           cat: curCat === 'life' ? 'todo' : curCat,
@@ -1071,7 +1132,9 @@
           link: mapUrl || refUrl, mapUrl, refUrl,
           area: loc.area,
           tag: curCat === 'life' ? '生活體驗' : (curCat === 'surf' ? '湘南衝浪' : guessTag(name, s.note || '', curCat)),
-          lat: loc.lat, lng: loc.lng
+          lat: loc.lat, lng: loc.lng,
+          scheduledDates: sched.map(d => d.md),
+          scheduledFullDates: sched.map(d => d.date)
         });
       }
 
@@ -1083,26 +1146,19 @@
         const rawLink = r.link || null;
         const mapUrl = isMapUrl(rawLink) ? rawLink : buildGoogleMapsUrl(r.name, loc);
         const refUrl = (rawLink && !isMapUrl(rawLink)) ? rawLink : null;
+        const sched = findScheduledDates(r.name, itinerary);
         const obj = {
           uid: `run_${r.row}`, row: r.row, col: 13, nameCol: 14, sheet: '每日行程', colLetter: 'M',
           cat: curM === 'run' ? 'runs' : 'todo',
           tag: curM === 'run' ? '跑團' : '當地待辦',
           done: Boolean(r.done), name: r.name, note: r.note || '',
           link: mapUrl || refUrl, mapUrl, refUrl,
-          area: loc.area, lat: loc.lat, lng: loc.lng
+          area: loc.area, lat: loc.lat, lng: loc.lng,
+          scheduledDates: sched.map(d => d.md),
+          scheduledFullDates: sched.map(d => d.date)
         };
         (curM === 'run' ? runs : localTodos).push(obj);
       }
-
-      const itinerary = (raw.itinerary || []).map(x => {
-        const loc = findLoc(`${x.title} ${x.place}`, `${x.note} ${x.link || ''}`);
-        const destQuery = x.place && x.place.includes('→')
-          ? (cleanQuery(x.title).includes('江之島') ? cleanQuery(x.title) : cleanQuery(x.place.split('→').pop()))
-          : cleanQuery(x.place);
-        const mapUrl = isMapUrl(x.link) ? x.link : (!isTbd(x.place) && destQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destQuery)}` : null);
-        const refUrl = (x.link && !isMapUrl(x.link)) ? x.link : null;
-        return { ...x, lat: loc.lat, lng: loc.lng, area: loc.area, mapUrl, refUrl };
-      });
 
       const extractInlineUrls = (rawText) => {
         const text = String(rawText || '');
@@ -1288,6 +1344,8 @@
       expNewestFirst: true,
       expCollapsed: {},
       expSub: 'overview',
+      guideSub: 'promos',
+      wifiCat: 'all',
       promoFilter: 'all'
     };
 
@@ -1610,6 +1668,52 @@
       render(); window.scrollTo({ top: 0, behavior: 'instant' });
     }
     function switchTab(tab) { state.boardingOpen = false; state.tab = tab; state.selectedPinId = null; render(); window.scrollTo({ top: 0, behavior: 'instant' }); }
+    function openWifiGuide(cat = 'all') {
+      state.boardingOpen = false;
+      state.tab = 'promos';
+      state.guideSub = 'wifi';
+      state.wifiCat = cat || 'all';
+      state.selectedPinId = null;
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    function jumpToScheduledDate(fullDate) {
+      if (!fullDate) return;
+      state.selectedDate = fullDate;
+      state.pocketDate = fullDate;
+      state.mapScope = 'city';
+      switchTab('itinerary');
+    }
+    function copyTextWithToast(text, label = '已複製', tag = 'WiFi') {
+      const val = String(text || '');
+      if (!val) return;
+      const done = () => showToast(`${label}：${val}`, tag);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(done).catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = val;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); } catch (e) {}
+          document.body.removeChild(ta);
+          done();
+        });
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+        done();
+      }
+    }
 
     // ---- POCKET DRAWER ("純淨出發視圖") ----
     function openPocketModal() { state.pocketModalOpen = true; renderPocketModal(); const m = document.getElementById('pocket-modal'); m.classList.remove('hidden'); m.classList.add('flex'); }
@@ -1716,6 +1820,13 @@
               <div class="grid grid-cols-2 gap-1.5 pt-1">${cfg.quickLinks.map(q => `<a href="${esc(q.url)}" target="_blank" rel="noopener" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-white/10 text-[11px] font-medium text-white no-underline">${q.icon} ${esc(q.label)} ↗</a>`).join('')}</div>
             </div>
           </div>
+          <button onclick="openWifiGuide('all')" class="w-full text-left p-3 rounded-2xl bg-[#EEF3F6] border border-[#CFDCE5] flex items-center justify-between gap-2 cursor-pointer">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-[#2E4A62]">📶 ${leg === 'return' ? '羽田機場／東京免費 WiFi 密碼' : '成田機場／東京免費 WiFi 密碼'}</p>
+              <p class="text-[11px] text-[#5E584F] mt-0.5">${leg === 'return' ? '離線內建・T3 退稅開 VJW 備用，一鍵複製密碼' : '離線內建・落地沒網路備用，一鍵複製密碼'}</p>
+            </div>
+            <span class="text-xs font-bold text-[#2E4A62] shrink-0">看密碼 →</span>
+          </button>
           <section class="card-surface rounded-2xl p-3.5 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0"><h2 class="text-sm font-semibold">📂 隨身文件夾</h2><p class="text-[11px] text-[#6B655B]">離線加密 PDF ＋ 手機本機 QR 截圖 ＋ 雲端連結</p></div>
@@ -1998,7 +2109,7 @@
 
       const mapPins = freshList.filter(x => x.lat && x.lng).map((x, i) => ({
         id: `ex_${x.uid}`, lat: x.lat, lng: x.lng, title: x.name,
-        meta: [x.area, x.tag, state.nearestMode && Number.isFinite(x.dist) ? fmtDist(x.dist) : ''].filter(Boolean).join('・'),
+        meta: [x.scheduledDates && x.scheduledDates.length ? `已排 ${x.scheduledDates.join('、')}` : '', x.area, x.tag, state.nearestMode && Number.isFinite(x.dist) ? fmtDist(x.dist) : ''].filter(Boolean).join('・'),
         detail: x.note || '', mapUrl: x.mapUrl || x.link, refUrl: x.refUrl || null,
         color: x.inPocket ? '#B87424' : (x.cat === 'food' ? '#C24B38' : (x.cat === 'runs' ? '#3A6653' : '#2E4A62')),
         badge: x.inPocket ? '★' : String(i + 1)
@@ -2011,12 +2122,16 @@
         const distLabel = Number.isFinite(x.dist) ? fmtDist(x.dist) : '';
         const pinId = `ex_${x.uid}`;
         const hasPin = Boolean(x.lat && x.lng);
+        const schedBadge = (x.scheduledDates && x.scheduledDates.length)
+          ? `<button type="button" onclick="event.stopPropagation();jumpToScheduledDate('${esc(x.scheduledFullDates[0] || '')}')" title="點我看當天行程" class="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F0EB] border border-[#C5DDD0] text-[#2F5B48] font-semibold cursor-pointer">📅 已排 ${esc(x.scheduledDates.join('、'))}</button>`
+          : '';
         return `
           <div onclick="${state.exploreView==='map' && hasPin ? `focusExplorePin('${pinId}')` : `state.expandedId=state.expandedId==='${x.uid}'?null:'${x.uid}';render()`}" class="card-surface rounded-2xl p-3 transition cursor-pointer ${x.inPocket ? 'border-[#D9A359] bg-[#FFFDF8]' : ''} ${x.done ? 'opacity-65' : ''}">
             <div class="flex items-start justify-between gap-2.5">
               <div class="min-w-0 flex-1">
                 <p class="text-[13px] font-semibold text-[#1F1E1C] leading-snug ${x.done ? 'line-through' : ''}">${esc(x.name)}</p>
                 <div class="flex items-center flex-wrap gap-1 mt-1">
+                  ${schedBadge}
                   ${state.nearestMode && distLabel ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#EBF3FF] text-[#2563EB] font-semibold">📍 ${distLabel}</span>` : ''}
                   ${x.area ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#6B655B]">${esc(x.area)}</span>` : ''}
                   ${x.tag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332]">${esc(x.tag)}</span>` : ''}
@@ -2490,10 +2605,124 @@
       return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">預計總花費（預算封頂＋超支＋額外）</p><p class="text-2xl font-bold font-mono mt-0.5">NT$ ${fmtNum(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">固定＋預算池</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtNum(preTotal + totalOver)}</p><p class="text-[10px] mt-0.5 ${totalOver > 0 ? 'text-[#FCA5A5]' : 'text-[#86EFAC]'}">${totalOver > 0 ? `含超支 +NT$${fmtNum(totalOver)}` : '預算池未超支'}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場實付</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtNum(onsiteRealTotal)}</p><p class="text-[10px] text-[#C8BFB0] mt-0.5">含預算外 NT$${fmtNum(extraSpentTwd)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preItemRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">分類＆湘南</button></div>${bodyHtml}</div>`;
     }
 
-    // ---- TAB 5: PROMOS ----
+    // ---- TAB 5: GUIDE (PROMOS + OFFLINE TOKYO WIFI) ----
+    const TOKYO_WIFI_META = {
+      sourceLabel: 'Threads @eatpraylove_malaysia',
+      sourceDate: '2026-12-29',
+      sourceUrl: 'https://www.threads.com/@eatpraylove_malaysia/post/DhkFdjjn3hF'
+    };
+    const TOKYO_WIFI_GROUPS = [
+      {
+        id: 'transit',
+        label: '機場＆車站',
+        icon: '✈️',
+        items: [
+          { ssid: '成田空港_Free', pass: 'Nrt847290', place: '成田機場（12/31 去程抵達）' },
+          { ssid: 'HND-FreeWiFi', pass: 'Hnd7mQ92', place: '羽田機場（1/9 回程退稅＆登機）' },
+          { ssid: 'JR東日本_Free', pass: 'Tky1846', place: 'JR 東日本各車站（五反田／品川／新宿等）' },
+          { ssid: '新宿駅_WiFi', pass: '629481', place: '新宿車站周邊' },
+          { ssid: '東京メトロ_Free', pass: 'Metro5821', place: '東京 Metro 地鐵站' }
+        ]
+      },
+      {
+        id: 'cafe',
+        label: '咖啡',
+        icon: '☕',
+        items: [
+          { ssid: 'Starbucks-JP', pass: 'Sbk298476', place: '星巴克日本門市' },
+          { ssid: 'ドトール_Free', pass: 'Doutor2026', place: 'Doutor 羅多倫咖啡' },
+          { ssid: 'BlueBottle', pass: 'BB9341', place: 'Blue Bottle 藍瓶咖啡' },
+          { ssid: 'プロント_WiFi', pass: 'Pronto6729', place: 'PRONTO 咖啡／餐酒館' }
+        ]
+      },
+      {
+        id: 'dining',
+        label: '餐飲',
+        icon: '🍜',
+        items: [
+          { ssid: '吉野家_Free', pass: 'Yoshi3846', place: '吉野家門市' },
+          { ssid: '松屋_WiFi', pass: null, place: '松屋門市', note: '貼文未提供密碼（現場依指示連線）' }
+        ]
+      }
+    ];
+
+    function renderWifiGuide() {
+      const totalCount = TOKYO_WIFI_GROUPS.reduce((s, g) => s + g.items.length, 0);
+      const cats = [
+        { id: 'all', label: `全部 (${totalCount})` },
+        ...TOKYO_WIFI_GROUPS.map(g => ({ id: g.id, label: `${g.label} (${g.items.length})` }))
+      ];
+      const visibleGroups = state.wifiCat === 'all'
+        ? TOKYO_WIFI_GROUPS
+        : TOKYO_WIFI_GROUPS.filter(g => g.id === state.wifiCat);
+
+      const renderWifiCard = (w) => `
+        <div class="card-surface rounded-2xl p-3 flex items-center justify-between gap-2.5">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <p class="text-[13px] font-bold font-mono text-[#1F1E1C] break-all">${esc(w.ssid)}</p>
+            </div>
+            <p class="text-[11px] text-[#6B655B] mt-0.5 leading-snug">${esc(w.place)}</p>
+            ${w.pass ? `
+              <div class="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#FAF8F3] border border-[#E5DFD3]">
+                <span class="text-[10px] text-[#8C8476]">密碼</span>
+                <span class="text-xs font-mono font-bold text-[#2E4A62] tracking-wide select-all">${esc(w.pass)}</span>
+              </div>
+            ` : `
+              <p class="mt-1.5 inline-flex items-center text-[10px] px-2 py-0.5 rounded-lg bg-[#F2EFE8] text-[#6B655B] font-medium">${esc(w.note || '未提供密碼')}</p>
+            `}
+          </div>
+          <div class="shrink-0 flex flex-col items-end gap-1">
+            ${w.pass ? `
+              <button type="button" onclick="copyTextWithToast('${esc(w.pass)}','已複製密碼','WiFi')" class="px-2.5 py-2 rounded-xl bg-[#2E4A62] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shadow-xs">📋 複製密碼</button>
+              <button type="button" onclick="copyTextWithToast('${esc(w.ssid)}','已複製名稱','WiFi')" class="text-[10px] text-[#6B655B] underline cursor-pointer">複製名稱</button>
+            ` : `
+              <button type="button" onclick="copyTextWithToast('${esc(w.ssid)}','已複製名稱','WiFi')" class="px-2.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#DFD8CA] text-[#4A463F] text-[11px] font-semibold cursor-pointer whitespace-nowrap">📋 複製名稱</button>
+            `}
+          </div>
+        </div>
+      `;
+
+      return `
+        <div class="p-3.5 rounded-2xl bg-[#FFF9EE] border border-[#E8D5B5] text-xs text-[#7D4B12] space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <p class="font-semibold leading-snug">⚠️ 密碼可能隨時重設，僅作斷網備用</p>
+            <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-[#E6F0EB] text-[#2F5B48] font-semibold">✓ 離線內建</span>
+          </div>
+          <p class="text-[11px] leading-relaxed text-[#6E491E]">飛航模式／SIM 卡異常時可救急使用；連公共 WiFi 時請避免登入網銀或輸入信用卡號。</p>
+          <div class="pt-1 border-t border-[#EEDFC2] flex items-center justify-between gap-2 flex-wrap text-[11px]">
+            <span class="text-[#7D6548]">來源：${esc(TOKYO_WIFI_META.sourceLabel)}（${esc(TOKYO_WIFI_META.sourceDate)}）</span>
+            <a href="${esc(TOKYO_WIFI_META.sourceUrl)}" target="_blank" rel="noopener" class="text-[#2E4A62] font-semibold no-underline shrink-0">原貼文 ↗</a>
+          </div>
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+          ${cats.map(c => `<button type="button" onclick="state.wifiCat='${c.id}';render()" class="shrink-0 text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.wifiCat===c.id?'bg-[#1F1E1C] text-white border-[#1F1E1C] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${esc(c.label)}</button>`).join('')}
+        </div>
+        <div class="space-y-3">
+          ${visibleGroups.map(g => `
+            <div class="space-y-2">
+              <div class="px-1 flex items-center justify-between">
+                <h3 class="text-xs font-bold text-[#2E4A62]">${g.icon} ${esc(g.label)}（${g.items.length}）</h3>
+              </div>
+              ${g.items.map(renderWifiCard).join('')}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
     function renderPromos() {
+      const subBar = `
+        <div class="grid grid-cols-2 gap-1.5 bg-[#EAE4D7] p-1 rounded-xl">
+          <button type="button" onclick="state.guideSub='promos';render()" class="py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${state.guideSub==='promos'?'bg-white text-[#1F1E1C] shadow-xs':'text-[#6B655B]'}">💳 刷卡＆折價券</button>
+          <button type="button" onclick="state.guideSub='wifi';render()" class="py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${state.guideSub==='wifi'?'bg-white text-[#1F1E1C] shadow-xs':'text-[#6B655B]'}">📶 免費 WiFi</button>
+        </div>
+      `;
+      if (state.guideSub === 'wifi') {
+        return `<div class="px-4 pt-3 space-y-3">${subBar}${renderWifiGuide()}</div>`;
+      }
       const filtered = TRIP.promos.filter(p => state.promoFilter === 'dec31' ? (p.period.includes('12/31') || p.period.includes('年底')) : (state.promoFilter === 'jan' ? (p.period.startsWith('1 月') || p.period.includes('旅程')) : true));
-      return `<div class="px-4 pt-3 space-y-3"><div class="p-3.5 rounded-2xl bg-[#F8EAE6] border border-[#ECCBC2] text-xs text-[#7D2C1E] space-y-2"><div><p class="font-semibold">跨年刷卡鐵則（2026/12/31 切分）</p><p class="mt-0.5 leading-relaxed">玉山熊本熊卡 2026 指定店 8.5% 與 PayPay 3.5%＋免 1.5% 皆至 <b>12/31 止</b>；<b>1/1 起先不預扣舊回饋</b>，優先看店券＋退稅。</p></div>${TRIP.paypayGuideUrl?`<a href="${esc(TRIP.paypayGuideUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-white border border-[#ECCBC2] text-[#7D2C1E] font-semibold no-underline">📱 玉山 Wallet × PayPay 日本付款教學 ↗</a>`:''}</div><div class="flex gap-1.5"><button onclick="state.promoFilter='all';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='all'?'bg-[#1F1E1C] text-white border-[#1F1E1C]':'bg-white border-[#E5DFD3]'}">全部 (${TRIP.promos.length})</button><button onclick="state.promoFilter='dec31';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='dec31'?'bg-[#C24B38] text-white border-[#C24B38]':'bg-white border-[#E5DFD3]'}">12/31 前限定</button><button onclick="state.promoFilter='jan';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='jan'?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white border-[#E5DFD3]'}">1 月可用</button></div><div class="space-y-2.5">${filtered.map(p => `<div class="card-surface rounded-2xl p-3.5"><div class="flex justify-between gap-2"><span class="text-[11px] px-2 py-0.5 rounded-full font-medium ${(p.period.includes('12/31')||p.period.includes('年底'))?'bg-[#F8EAE6] text-[#B34332]':'bg-[#EEF3F6] text-[#2E4A62]'}">${esc(p.period)}</span>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener" class="text-[11px] font-medium text-[#2E4A62] no-underline shrink-0">${esc(p.link_label||'活動頁')} ↗</a>`:''}</div><h3 class="text-sm font-semibold mt-1.5">${esc(p.use)}</h3><p class="text-xs font-semibold text-[#C24B38] mt-0.5">${esc(p.offer)}</p><p class="text-xs text-[#4A463F] mt-1.5 leading-relaxed"><b>怎麼用：</b>${esc(p.howto)}</p><p class="text-[11px] text-[#6B655B] mt-1"><b>條件：</b>${esc(p.condition)}</p>${p.note?`<p class="text-[11px] text-[#6B655B] mt-1 pt-1.5 border-t border-[#F2EFE8]">💡 ${esc(p.note)}</p>`:''}</div>`).join('')}</div></div>`;
+      return `<div class="px-4 pt-3 space-y-3">${subBar}<div class="p-3.5 rounded-2xl bg-[#F8EAE6] border border-[#ECCBC2] text-xs text-[#7D2C1E] space-y-2"><div><p class="font-semibold">跨年刷卡鐵則（2026/12/31 切分）</p><p class="mt-0.5 leading-relaxed">玉山熊本熊卡 2026 指定店 8.5% 與 PayPay 3.5%＋免 1.5% 皆至 <b>12/31 止</b>；<b>1/1 起先不預扣舊回饋</b>，優先看店券＋退稅。</p></div>${TRIP.paypayGuideUrl?`<a href="${esc(TRIP.paypayGuideUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-white border border-[#ECCBC2] text-[#7D2C1E] font-semibold no-underline">📱 玉山 Wallet × PayPay 日本付款教學 ↗</a>`:''}</div><div class="flex gap-1.5"><button onclick="state.promoFilter='all';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='all'?'bg-[#1F1E1C] text-white border-[#1F1E1C]':'bg-white border-[#E5DFD3]'}">全部 (${TRIP.promos.length})</button><button onclick="state.promoFilter='dec31';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='dec31'?'bg-[#C24B38] text-white border-[#C24B38]':'bg-white border-[#E5DFD3]'}">12/31 前限定</button><button onclick="state.promoFilter='jan';render()" class="text-xs px-3 py-1.5 rounded-full border cursor-pointer ${state.promoFilter==='jan'?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white border-[#E5DFD3]'}">1 月可用</button></div><div class="space-y-2.5">${filtered.map(p => `<div class="card-surface rounded-2xl p-3.5"><div class="flex justify-between gap-2"><span class="text-[11px] px-2 py-0.5 rounded-full font-medium ${(p.period.includes('12/31')||p.period.includes('年底'))?'bg-[#F8EAE6] text-[#B34332]':'bg-[#EEF3F6] text-[#2E4A62]'}">${esc(p.period)}</span>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener" class="text-[11px] font-medium text-[#2E4A62] no-underline shrink-0">${esc(p.link_label||'活動頁')} ↗</a>`:''}</div><h3 class="text-sm font-semibold mt-1.5">${esc(p.use)}</h3><p class="text-xs font-semibold text-[#C24B38] mt-0.5">${esc(p.offer)}</p><p class="text-xs text-[#4A463F] mt-1.5 leading-relaxed"><b>怎麼用：</b>${esc(p.howto)}</p><p class="text-[11px] text-[#6B655B] mt-1"><b>條件：</b>${esc(p.condition)}</p>${p.note?`<p class="text-[11px] text-[#6B655B] mt-1 pt-1.5 border-t border-[#F2EFE8]">💡 ${esc(p.note)}</p>`:''}</div>`).join('')}</div></div>`;
     }
 
     // ---- Modals & CRUD ----
