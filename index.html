@@ -125,12 +125,16 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.7</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.8</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
         </div>
         <input id="api-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full h-10 bg-white border border-[#DFD8CA] rounded-xl px-3 text-xs font-mono" />
+        <div class="pt-1 border-t border-[#EAE4D7] space-y-1.5">
+          <span class="text-xs font-semibold text-[#1F1E1C] block">🔐 同步驗證金鑰（SYNC_API_TOKEN，只存本機）</span>
+          <input id="sync-token-input" type="password" autocomplete="off" placeholder="輸入 Apps Script 指令碼屬性 SYNC_API_TOKEN" class="w-full h-10 bg-white border border-[#DFD8CA] rounded-xl px-3 text-xs font-mono" />
+        </div>
         <div class="pt-1 border-t border-[#EAE4D7] space-y-1.5">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-[#1F1E1C]">📷 Gemini API Key（拍照自動記帳用，只存本機）</span>
@@ -331,6 +335,11 @@
               <input id="exp-note" type="text" placeholder="五反田本店" class="w-full h-9 bg-white border border-[#DFD8CA] rounded-lg px-2.5 text-xs" />
             </label>
           </div>
+          <label class="block">
+            <span class="text-[#6B655B] block mb-1">收據連結（選填，僅限單一受限 Google Drive 檔案 HTTPS 連結）</span>
+            <input id="exp-receipt-url" type="url" oninput="clearExpReceiptError()" placeholder="https://drive.google.com/file/d/.../view" class="w-full h-9 bg-white border border-[#DFD8CA] rounded-lg px-2.5 text-xs font-mono" />
+            <p id="exp-receipt-err" class="hidden text-[11px] text-[#C24B38] mt-1"></p>
+          </label>
           <div id="exp-pool-hint" class="rounded-xl p-2.5 text-[11px] leading-snug bg-[#E6F0EB] text-[#2F5B48]"></div>
           <label id="exp-trans-pool-wrap" class="hidden items-center gap-2 text-[11px] text-[#1F1E1C] bg-white border border-[#DFD8CA] rounded-xl px-3 py-2 cursor-pointer">
             <input id="exp-trans-pool" type="checkbox" checked class="accent-[#2E4A62]" />
@@ -389,6 +398,7 @@
     const FALLBACK_RAW = {"itinerary":[],"shops":[],"runs":[],"expenses":[],"shonan":[],"onsiteExpenses":[],"rate":0.2075,"prep":[],"shopping":[],"taxfree":[],"promos":[]};
 
     const API_URL_KEY = 'tokyo_nye_api_url_v1';
+    const SYNC_TOKEN_KEY = 'tokyo_nye_sync_token_v1';
     const CACHE_KEY = 'tokyo_nye_live_cache_v1';
     const LOCAL_PREF_KEY = 'tokyo_nye_local_prefs_v4';
     const PENDING_OPS_KEY = 'tokyo_nye_pending_ops_v1';
@@ -421,6 +431,51 @@
 
     const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbws3SibMT4KIzLqdpYDbIJEWU2FCeN1DzcY_N3AhbdKE2XNwIwgsEWruYpB08g0ehUc/exec';
     function getApiUrl() { return localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL; }
+    function getSyncToken() { return (localStorage.getItem(SYNC_TOKEN_KEY) || '').trim(); }
+
+    function validateReceiptUrl(raw) {
+      const s = String(raw == null ? '' : raw).trim();
+      if (!s) return { valid: true, url: '' };
+      if (s.length > 500) {
+        return { valid: false, url: '', error: '收據連結過長，請確認為單一 Google Drive 檔案連結' };
+      }
+      if (/[\s<>"'`\\]/.test(s) || /[\x00-\x1f\x7f]/.test(s)) {
+        return { valid: false, url: '', error: '收據連結含不允許的空白或特殊字元（禁止 HTML 或多筆連結）' };
+      }
+      if (s.includes('#')) {
+        return { valid: false, url: '', error: '收據連結不可包含片段識別碼 (#)' };
+      }
+      if (/(?:\/drive\/.*folders\/|\/folders\/)/i.test(s)) {
+        return { valid: false, url: '', error: '禁止貼上 Google Drive 資料夾連結，請改貼單一檔案連結' };
+      }
+      const m = s.match(/^https:\/\/drive\.google\.com\/(?:u\/\d+\/)?file\/d\/([A-Za-z0-9_-]{10,128})(?:\/(?:view|preview))?(?:\?([A-Za-z0-9_=&-]+))?$/);
+      if (!m) {
+        return { valid: false, url: '', error: '僅接受單一 Google Drive 檔案 HTTPS 連結（https://drive.google.com/file/d/.../view）或留空' };
+      }
+      const fileId = m[1];
+      const queryStr = m[2] || '';
+      let resourceKey = '';
+      if (queryStr) {
+        const parts = queryStr.split('&');
+        const seen = {};
+        for (const part of parts) {
+          const kv = part.split('=');
+          if (kv.length !== 2) return { valid: false, url: '', error: '收據連結參數格式不合法' };
+          const [k, v] = kv;
+          if ((k !== 'usp' && k !== 'resourcekey') || seen[k] || !/^[A-Za-z0-9_-]{1,128}$/.test(v)) {
+            return { valid: false, url: '', error: '收據連結包含未允許的查詢參數' };
+          }
+          seen[k] = true;
+          if (k === 'resourcekey') resourceKey = v;
+        }
+      }
+      const canonical = `https://drive.google.com/file/d/${fileId}/view${resourceKey ? `?resourcekey=${resourceKey}` : ''}`;
+      return { valid: true, url: canonical };
+    }
+    function getSafeReceiptUrl(raw) {
+      const check = validateReceiptUrl(raw);
+      return check.valid ? check.url : '';
+    }
 
     // ---- ENCRYPTED OFFLINE VAULT (AES-256-GCM) + LOCAL PHONE VAULT (IndexedDB) ----
     const VAULT_PASS_KEY = 'tokyo_nye_vault_pass_v1';
@@ -1267,7 +1322,7 @@
         allInspiration: [...explore, ...runs, ...localTodos],
         expenses: raw.expenses || [],
         shonan: raw.shonan || [],
-        onsiteExpenses: (raw.onsiteExpenses || []).map(e => ({ ...e })),
+        onsiteExpenses: (raw.onsiteExpenses || []).map(e => ({ ...e, receiptUrl: getSafeReceiptUrl(e.receiptUrl) })),
         rate: raw.rate || 0.2075,
         prep, shopping, taxfree,
         promos: raw.promos || [],
@@ -1467,6 +1522,12 @@
         lbl.textContent = count > 0 ? `同步中(${count})` : '同步中...';
         return;
       }
+      if (mode === 'auth') {
+        btn.className = `${baseBtn} bg-[#F8EAE6] border-[#ECCBC2] text-[#C24B38] font-semibold`;
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-[#C24B38]';
+        lbl.textContent = count > 0 ? `需驗證(${count})` : '需驗證';
+        return;
+      }
       if (count > 0) {
         btn.className = `${baseBtn} bg-[#FFF9EE] border-[#E8D5B5] text-[#B87424] font-semibold`;
         dot.className = 'w-1.5 h-1.5 rounded-full bg-[#D97706]';
@@ -1482,6 +1543,34 @@
       btn.className = `${baseBtn} bg-white border-[#E5DFD3] text-[#3A6653] hover:bg-[#F0ECE3]`;
       dot.className = 'w-1.5 h-1.5 rounded-full bg-[#3A6653]';
       lbl.textContent = _lastSyncTimeText;
+    }
+
+    function findExpenseIndexInList(list, rowNum, expectedItem, expectedDate = '', expectedOrig = null) {
+      if (!Array.isArray(list)) return -1;
+      const rNum = Number(rowNum || 0);
+      const expItem = String(expectedItem || '').trim();
+      const expDate = String(expectedDate || '').trim();
+      const hasOrig = expectedOrig !== null && expectedOrig !== undefined && expectedOrig !== '' && !Number.isNaN(Number(expectedOrig));
+      const expOrigNum = hasOrig ? Number(expectedOrig) : null;
+
+      if (rNum > 0) {
+        const byRowStrict = list.findIndex(e => Number(e.row) === rNum && (!expItem || String(e.item || '').trim() === expItem));
+        if (byRowStrict >= 0) return byRowStrict;
+      }
+      if (expItem) {
+        const byFull = list.findIndex(e =>
+          String(e.item || '').trim() === expItem &&
+          (!expDate || String(e.date || '').trim() === expDate) &&
+          (!hasOrig || Number(e.orig || 0) === expOrigNum)
+        );
+        if (byFull >= 0) return byFull;
+        const byName = list.findIndex(e => String(e.item || '').trim() === expItem);
+        if (byName >= 0) return byName;
+      }
+      if (rNum > 0) {
+        return list.findIndex(e => Number(e.row) === rNum);
+      }
+      return -1;
     }
 
     function applyPendingOps(trip) {
@@ -1505,16 +1594,39 @@
             }
           }
         } else if (op.type === 'deleteExpense') {
-          const expected = String(p.expectedName || '').trim();
-          const rowNum = Number(p.row || 0);
-          let idx = -1;
-          if (rowNum > 0) {
-            idx = (trip.onsiteExpenses || []).findIndex(e => Number(e.row) === rowNum && (!expected || String(e.item || '').trim() === expected));
-          }
-          if (idx === -1 && expected) {
-            idx = (trip.onsiteExpenses || []).findIndex(e => String(e.item || '').trim() === expected);
-          }
+          const idx = findExpenseIndexInList(trip.onsiteExpenses, p.row, p.expectedName, p.expectedDate, p.expectedOrig);
           if (idx >= 0) trip.onsiteExpenses.splice(idx, 1);
+        } else if (op.type === 'updateExpense') {
+          const idx = findExpenseIndexInList(trip.onsiteExpenses, p.row, p.expectedItem || p.expectedName, p.expectedDate, p.expectedOrig);
+          if (idx >= 0) {
+            const target = trip.onsiteExpenses[idx];
+            const rate = trip.rate || 0.2075;
+            const orig = Number(p.orig || 0);
+            const cur = String(p.currency || 'JPY').trim();
+            const prevReceipt = getSafeReceiptUrl(target.receiptUrl);
+            const nextReceipt = getSafeReceiptUrl(p.receiptUrl);
+            const ahChanged =
+              String(target.date || '').trim() !== String(p.date || '').trim() ||
+              String(target.item || '').trim() !== String(p.item || '').trim() ||
+              String(target.cat || '其他').trim() !== String(p.cat || '其他').trim() ||
+              String(target.currency || 'JPY').trim() !== cur ||
+              Number(target.orig || 0) !== orig ||
+              String(target.pay || '').trim() !== String(p.pay || '').trim() ||
+              String(target.note || '').trim() !== String(p.note || '').trim();
+            if (ahChanged) {
+              target.date = p.date || target.date;
+              target.item = p.item || target.item;
+              target.cat = p.cat || '其他';
+              target.currency = cur;
+              target.orig = orig;
+              target.twd = cur === 'JPY' ? Math.round(orig * rate) : Math.round(orig);
+              target.pay = p.pay || '';
+              target.note = p.note || '';
+            }
+            target.receiptUrl = nextReceipt;
+            target._pending = true;
+            if (nextReceipt !== prevReceipt) target._receiptPending = true;
+          }
         } else if (op.type === 'addExpense') {
           const cid = op.clientId || op.id;
           if (!(trip.onsiteExpenses || []).some(e => e._clientId === cid)) {
@@ -1522,11 +1634,13 @@
             const orig = Number(p.orig || 0);
             const cur = String(p.currency || 'JPY').trim();
             const twd = cur === 'JPY' ? Math.round(orig * rate) : Math.round(orig);
+            const safeReceipt = getSafeReceiptUrl(p.receiptUrl);
             trip.onsiteExpenses.unshift({
               row: 0,
               id: cid,
               _clientId: cid,
               _pending: true,
+              _receiptPending: Boolean(safeReceipt),
               date: p.date || '',
               item: p.item || '',
               cat: p.cat || '其他',
@@ -1534,7 +1648,8 @@
               orig,
               twd,
               pay: p.pay || '',
-              note: p.note || ''
+              note: p.note || '',
+              receiptUrl: safeReceipt
             });
           }
         }
@@ -1564,17 +1679,41 @@
           }
         }
       } else if (op.type === 'deleteExpense' && Array.isArray(LAST_RAW_DATA.onsiteExpenses)) {
-        const expected = String(p.expectedName || '').trim();
-        const rowNum = Number(p.row || 0);
-        let idx = -1;
-        if (rowNum > 0) {
-          idx = LAST_RAW_DATA.onsiteExpenses.findIndex(e => Number(e.row) === rowNum && (!expected || String(e.item || '').trim() === expected));
-        }
-        if (idx === -1 && expected) {
-          idx = LAST_RAW_DATA.onsiteExpenses.findIndex(e => String(e.item || '').trim() === expected);
-        }
+        const idx = findExpenseIndexInList(LAST_RAW_DATA.onsiteExpenses, p.row, p.expectedName, p.expectedDate, p.expectedOrig);
         if (idx >= 0) {
           LAST_RAW_DATA.onsiteExpenses.splice(idx, 1);
+          mutated = true;
+        }
+      } else if (op.type === 'updateExpense' && Array.isArray(LAST_RAW_DATA.onsiteExpenses)) {
+        const idx = findExpenseIndexInList(LAST_RAW_DATA.onsiteExpenses, p.row, p.expectedItem || p.expectedName, p.expectedDate, p.expectedOrig);
+        if (idx >= 0) {
+          const curItem = LAST_RAW_DATA.onsiteExpenses[idx];
+          const rate = LAST_RAW_DATA.rate || 0.2075;
+          const orig = Number(p.orig || 0);
+          const cur = String(p.currency || 'JPY').trim();
+          const safeReceipt = getSafeReceiptUrl((res && res.receiptUrl !== undefined) ? res.receiptUrl : p.receiptUrl);
+          const nextRow = Number(res && res.row ? res.row : curItem.row);
+          const ahChanged =
+            String(curItem.date || '').trim() !== String(p.date || '').trim() ||
+            String(curItem.item || '').trim() !== String(p.item || '').trim() ||
+            String(curItem.cat || '其他').trim() !== String(p.cat || '其他').trim() ||
+            String(curItem.currency || 'JPY').trim() !== cur ||
+            Number(curItem.orig || 0) !== orig ||
+            String(curItem.pay || '').trim() !== String(p.pay || '').trim() ||
+            String(curItem.note || '').trim() !== String(p.note || '').trim();
+          curItem.row = nextRow;
+          curItem.id = nextRow ? `sheet_${nextRow}` : curItem.id;
+          if (ahChanged) {
+            curItem.date = p.date || '';
+            curItem.item = p.item || '';
+            curItem.cat = p.cat || '其他';
+            curItem.currency = cur;
+            curItem.orig = orig;
+            curItem.twd = cur === 'JPY' ? Math.round(orig * rate) : Math.round(orig);
+            curItem.pay = p.pay || '';
+            curItem.note = p.note || '';
+          }
+          curItem.receiptUrl = safeReceipt;
           mutated = true;
         }
       } else if (op.type === 'addExpense') {
@@ -1584,7 +1723,8 @@
         const orig = Number(p.orig || 0);
         const cur = String(p.currency || 'JPY').trim();
         const twd = cur === 'JPY' ? Math.round(orig * rate) : Math.round(orig);
-        LAST_RAW_DATA.onsiteExpenses.push({
+        const safeReceipt = getSafeReceiptUrl((res && res.receiptUrl !== undefined) ? res.receiptUrl : p.receiptUrl);
+        const record = {
           row: newRow,
           id: newRow ? `sheet_${newRow}` : (op.clientId || op.id),
           date: p.date || '',
@@ -1594,8 +1734,15 @@
           orig,
           twd,
           pay: p.pay || '',
-          note: p.note || ''
-        });
+          note: p.note || '',
+          receiptUrl: safeReceipt
+        };
+        const existingIdx = newRow > 0 ? LAST_RAW_DATA.onsiteExpenses.findIndex(e => Number(e.row) === newRow) : -1;
+        if (existingIdx >= 0) {
+          LAST_RAW_DATA.onsiteExpenses[existingIdx] = record;
+        } else {
+          LAST_RAW_DATA.onsiteExpenses.push(record);
+        }
         mutated = true;
       }
       if (mutated) {
@@ -1633,12 +1780,14 @@
 
     function enqueueAddExpense(entry) {
       const clientId = makeOpId('loc');
+      const opId = makeOpId('add');
+      const safeReceipt = getSafeReceiptUrl(entry.receiptUrl);
       pendingOps.push({
-        id: makeOpId('add'),
+        id: opId,
         type: 'addExpense',
         key: clientId,
         clientId,
-        payload: { action: 'addExpense', ...entry },
+        payload: { action: 'addExpense', clientId, requestId: opId, ...entry, receiptUrl: safeReceipt },
         createdAt: Date.now()
       });
       savePendingOps();
@@ -1646,25 +1795,60 @@
     }
 
     function enqueueEditExpense(oldTarget, entry) {
+      const safeReceipt = getSafeReceiptUrl(entry.receiptUrl);
       if (oldTarget && oldTarget._clientId) {
         const localOp = pendingOps.find(op => op.type === 'addExpense' && op.clientId === oldTarget._clientId && op.id !== _inFlightOpId);
         if (localOp) {
-          localOp.payload = { action: 'addExpense', ...entry };
+          const nextReqId = makeOpId('add');
+          localOp.payload = { action: 'addExpense', clientId: localOp.clientId, requestId: nextReqId, ...entry, receiptUrl: safeReceipt };
           localOp.createdAt = Date.now();
           savePendingOps();
           return localOp.clientId;
         }
       }
-      if (oldTarget && (oldTarget.row || oldTarget.item)) {
+      if (oldTarget && (Number(oldTarget.row || 0) >= 2 || oldTarget.item)) {
+        const rowNum = Number(oldTarget.row || 0);
+        const existingUpd = pendingOps.find(op =>
+          op.type === 'updateExpense' &&
+          op.id !== _inFlightOpId &&
+          ((rowNum >= 2 && Number(op.targetRow || op.payload?.row || 0) === rowNum) ||
+           (!rowNum && String(op.payload?.item || '').trim() === String(oldTarget.item || '').trim()))
+        );
+        if (existingUpd) {
+          const nextReqId = makeOpId('upd');
+          existingUpd.payload = {
+            ...existingUpd.payload,
+            action: 'updateExpense',
+            requestId: nextReqId,
+            ...entry,
+            receiptUrl: safeReceipt
+          };
+          existingUpd.createdAt = Date.now();
+          savePendingOps();
+          return existingUpd.id;
+        }
+        const opId = makeOpId('upd');
         pendingOps.push({
-          id: makeOpId('del'),
-          type: 'deleteExpense',
-          key: `del_${oldTarget.row || 0}_${oldTarget.item || ''}`,
-          payload: { action: 'deleteExpense', row: oldTarget.row || 0, expectedName: oldTarget.item || '' },
+          id: opId,
+          type: 'updateExpense',
+          targetRow: rowNum,
+          key: `upd_${rowNum}_${oldTarget.item || ''}`,
+          payload: {
+            action: 'updateExpense',
+            requestId: opId,
+            row: rowNum,
+            expectedDate: String(oldTarget.date || '').trim(),
+            expectedItem: String(oldTarget.item || '').trim(),
+            expectedOrig: Number(oldTarget.orig || 0),
+            ...entry,
+            receiptUrl: safeReceipt
+          },
           createdAt: Date.now()
         });
+        savePendingOps();
+        return opId;
       }
-      return enqueueAddExpense(entry);
+      return enqueueAddExpense({ ...entry, receiptUrl: safeReceipt });
     }
 
     function enqueueDeleteExpense(target) {
@@ -1676,23 +1860,65 @@
           return { cancelledLocal: true };
         }
       }
+      let expectedName = String(target.item || '').trim();
+      let expectedDate = String(target.date || '').trim();
+      let expectedOrig = Number(target.orig || 0);
+      const rowNum = Number(target.row || 0);
+      if (rowNum >= 2) {
+        const updIdx = pendingOps.findIndex(op => op.type === 'updateExpense' && Number(op.targetRow || op.payload?.row || 0) === rowNum && op.id !== _inFlightOpId);
+        if (updIdx >= 0) {
+          const prevUpd = pendingOps[updIdx].payload || {};
+          if (prevUpd.expectedItem) expectedName = prevUpd.expectedItem;
+          if (prevUpd.expectedDate) expectedDate = prevUpd.expectedDate;
+          if (prevUpd.expectedOrig !== undefined) expectedOrig = Number(prevUpd.expectedOrig);
+          pendingOps.splice(updIdx, 1);
+        }
+      }
       pendingOps.push({
         id: makeOpId('del'),
         type: 'deleteExpense',
-        key: `del_${target.row || 0}_${target.item || ''}`,
-        payload: { action: 'deleteExpense', row: target.row || 0, expectedName: target.item || '' },
+        key: `del_${rowNum}_${expectedName}`,
+        payload: { action: 'deleteExpense', row: rowNum, expectedName, expectedDate, expectedOrig },
         createdAt: Date.now()
       });
       savePendingOps();
       return { cancelledLocal: false };
     }
 
+    function isAuthErrorResponse(resObj, httpStatus = 200) {
+      if (httpStatus === 401 || httpStatus === 403) return true;
+      return Boolean(resObj && resObj.ok === false && (resObj.code === 'UNAUTHORIZED' || resObj.code === 'AUTH_NOT_CONFIGURED'));
+    }
+
     async function postSheet(payload) {
       const url = getApiUrl();
       if (!url) return { ok: false, offline: true };
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+      const token = getSyncToken();
+      // 安全防線：未設定同步金鑰時禁止將收據連結送往未認證端點
+      if (payload && payload.receiptUrl && !token) {
+        return {
+          ok: false,
+          authRequired: true,
+          code: 'UNAUTHORIZED',
+          error: '請先於 ⚙ 設定同步驗證金鑰，避免收據連結外洩至未認證端點'
+        };
+      }
+      const bodyObj = token ? { ...payload, authToken: token } : payload;
+      const res = await fetch(url, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(bodyObj)
+      });
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, authRequired: true, code: 'UNAUTHORIZED', error: '未授權存取：請確認同步驗證金鑰' };
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      const json = await res.json();
+      if (isAuthErrorResponse(json, res.status)) {
+        return { ...json, authRequired: true };
+      }
+      return json;
     }
 
     async function flushPendingOps({ silent = false } = {}) {
@@ -1701,16 +1927,16 @@
         const url = getApiUrl();
         if (!url || !pendingOps.length) {
           updateSyncBadge();
-          return { flushed: 0, failed: 0, remaining: pendingOps.length, shifted: false, offline: !url };
+          return { flushed: 0, failed: 0, remaining: pendingOps.length, shifted: false, offline: !url, authFailed: false };
         }
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           _isOfflineState = true;
           updateSyncBadge('offline');
-          return { flushed: 0, failed: 0, remaining: pendingOps.length, shifted: false, offline: true };
+          return { flushed: 0, failed: 0, remaining: pendingOps.length, shifted: false, offline: true, authFailed: false };
         }
 
         updateSyncBadge('syncing');
-        let flushed = 0, failed = 0, shifted = false, offline = false;
+        let flushed = 0, failed = 0, shifted = false, offline = false, authFailed = false;
 
         while (pendingOps.length > 0) {
           const op = pendingOps[0];
@@ -1720,6 +1946,12 @@
             _inFlightOpId = null;
             if (res && res.offline) {
               offline = true;
+              break;
+            }
+            if (res && res.authRequired) {
+              // 驗證未通過 → 保留本機待同步佇列不遺失，並停止推送
+              authFailed = true;
+              showToast(res.error || '未授權寫入：請在 ⚙ 設定同步驗證金鑰', '未授權');
               break;
             }
             if (res && res.ok) {
@@ -1752,11 +1984,11 @@
           render();
         }
         if (!offline && flushed > 0) _isOfflineState = false;
-        updateSyncBadge(offline ? 'offline' : null);
+        updateSyncBadge(authFailed ? 'auth' : (offline ? 'offline' : null));
         if (!silent && flushed > 0 && pendingOps.length === 0) {
           showToast(`已補同步 ${flushed} 筆離線變更`);
         }
-        return { flushed, failed, remaining: pendingOps.length, shifted, offline };
+        return { flushed, failed, remaining: pendingOps.length, shifted, offline, authFailed };
       };
       _flushPromise = run().finally(() => { _flushPromise = null; });
       return _flushPromise;
@@ -1783,6 +2015,11 @@
         if (pendingOps.length > 0) {
           const pushRes = await flushPendingOps({ silent: true });
           pushedCount = pushRes.flushed;
+          if (pushRes.authFailed) {
+            updateSyncBadge('auth');
+            if (manual) openSettingsModal();
+            return;
+          }
           if (pushRes.offline) {
             _isOfflineState = true;
             updateSyncBadge('offline');
@@ -1793,10 +2030,38 @@
 
         updateSyncBadge('syncing');
         try {
-          const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+          const token = getSyncToken();
+          // 有驗證金鑰時改走 POST body 讀取，避免金鑰出現在網址或快取紀錄
+          const res = token
+            ? await fetch(url, {
+                method: 'POST',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: 'getData', authToken: token })
+              })
+            : await fetch(url, { method: 'GET', cache: 'no-store' });
+
+          if (res.status === 401 || res.status === 403) {
+            _isOfflineState = false;
+            updateSyncBadge('auth');
+            showToast('未授權讀取：請在 ⚙ 設定同步驗證金鑰', '未授權');
+            if (manual) openSettingsModal();
+            return;
+          }
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const raw = await res.json();
+          if (isAuthErrorResponse(raw, res.status)) {
+            _isOfflineState = false;
+            updateSyncBadge('auth');
+            showToast(raw.error || '未授權讀取：請在 ⚙ 設定同步驗證金鑰', '未授權');
+            if (manual) openSettingsModal();
+            return;
+          }
           if (raw && raw.itinerary) {
+            // 安全防線：若未經金鑰驗證讀取，絕不快取或信任任何收據連結
+            if (!token && Array.isArray(raw.onsiteExpenses)) {
+              raw.onsiteExpenses = raw.onsiteExpenses.map(e => ({ ...e, receiptUrl: '' }));
+            }
             _isOfflineState = false;
             localStorage.setItem(CACHE_KEY, JSON.stringify(raw));
             TRIP = normalizeData(raw);
@@ -1815,7 +2080,7 @@
               showToast('已從 Google 試算表同步最新資料');
             }
             render();
-            // If user enqueued new ops while GET was in flight, flush them right away
+            // If user enqueued new ops while pull was in flight, flush them right away
             if (pendingOps.length > 0 && navigator.onLine !== false) {
               flushPendingOps({ silent: true });
             }
@@ -2947,6 +3212,10 @@
                     <div class="divide-y divide-[#F2EFE8]">
                       ${g.rows.map(e => {
                         const hasPhoto = Boolean(receiptCache[makeReceiptKey(e.date, e.item)]);
+                        const safeReceiptUrl = getSafeReceiptUrl(e.receiptUrl);
+                        const receiptActionHtml = safeReceiptUrl
+                          ? `<a href="${esc(safeReceiptUrl)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[#EEF3F6] border border-[#CFDCE5] text-[#2E4A62] font-semibold no-underline">查看收據 ↗</a>${e._receiptPending ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFF9EE] border border-[#E8D5B5] text-[#B87424] font-semibold">連結待同步</span>` : ''}`
+                          : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F2EFE8] text-[#8C8476] font-medium">未附收據</span>${e._receiptPending ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFF9EE] border border-[#E8D5B5] text-[#B87424] font-semibold">連結待同步</span>` : ''}`;
                         return `
                           <div class="px-3.5 py-2.5 flex items-start justify-between gap-2 bg-white">
                             <div class="min-w-0 flex-1">
@@ -2959,6 +3228,7 @@
                               </div>
                               <p class="text-xs font-semibold text-[#1F1E1C] mt-1 leading-snug break-words">${esc(e.item)}</p>
                               ${e.note ? `<p class="text-[11px] text-[#8C8476] mt-0.5 break-words">${esc(e.note)}</p>` : ''}
+                              <div class="mt-1.5 flex items-center gap-1.5 flex-wrap">${receiptActionHtml}</div>
                             </div>
                             <div class="flex items-start gap-1.5 shrink-0">
                               <div class="text-right">
@@ -3148,6 +3418,8 @@
     // ---- Modals & CRUD ----
     function openSettingsModal() {
       document.getElementById('api-url-input').value = getApiUrl();
+      const st = document.getElementById('sync-token-input');
+      if (st) st.value = getSyncToken();
       const gk = document.getElementById('gemini-key-input');
       if (gk) gk.value = getGeminiKey();
       const m = document.getElementById('settings-modal'); m.classList.remove('hidden'); m.classList.add('flex');
@@ -3157,14 +3429,18 @@
       const v = document.getElementById('api-url-input').value.trim();
       if (!v.startsWith('https://script.google.com/')) { showToast('請貼上正確的 Apps Script 網址 (/exec)', '錯誤'); return; }
       localStorage.setItem(API_URL_KEY, v);
+      const st = (document.getElementById('sync-token-input')?.value || '').trim();
+      if (st) localStorage.setItem(SYNC_TOKEN_KEY, st); else localStorage.removeItem(SYNC_TOKEN_KEY);
       const gk = (document.getElementById('gemini-key-input')?.value || '').trim();
       if (gk) localStorage.setItem(GEMINI_KEY_STORAGE, gk); else localStorage.removeItem(GEMINI_KEY_STORAGE);
       closeSettingsModal(); syncFromSheet(true);
     }
     function clearApiUrl() {
       localStorage.removeItem(API_URL_KEY);
+      localStorage.removeItem(SYNC_TOKEN_KEY);
       localStorage.removeItem(GEMINI_KEY_STORAGE);
       document.getElementById('api-url-input').value = '';
+      const st = document.getElementById('sync-token-input'); if (st) st.value = '';
       const gk = document.getElementById('gemini-key-input'); if (gk) gk.value = '';
       closeSettingsModal(); syncFromSheet(false);
     }
@@ -3307,10 +3583,19 @@
         hint.textContent = `🛍️「${cat}」屬於預算外支出，儲存後會直接加進預計總花費。`;
       }
     }
+    function clearExpReceiptError() {
+      const errEl = document.getElementById('exp-receipt-err');
+      if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+    }
+    function showExpReceiptError(msg) {
+      const errEl = document.getElementById('exp-receipt-err');
+      if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+    }
     function openExpenseModal(presetDate = null, keepReceipt = false) {
       pendingBuyItem = null;
       editingExpenseIdx = null;
       if (!keepReceipt) clearPendingReceipt();
+      clearExpReceiptError();
       document.getElementById('exp-modal-title').textContent = keepReceipt ? '📷 拍照記帳（附收據照片）' : '快速記一筆（日本現場記帳）';
       document.getElementById('exp-modal-sub').textContent = '寫入「日本現場記帳」分頁，自動歸入當天區塊';
       document.getElementById('exp-save-btn').textContent = '儲存並同步至「日本現場記帳」';
@@ -3322,6 +3607,7 @@
       document.getElementById('exp-amt').value = '';
       document.getElementById('exp-cur').value = 'JPY';
       document.getElementById('exp-note').value = '';
+      const ru = document.getElementById('exp-receipt-url'); if (ru) ru.value = '';
       const tp = document.getElementById('exp-trans-pool'); if (tp) tp.checked = true;
       const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview(); updateExpPoolHint();
     }
@@ -3331,8 +3617,9 @@
       pendingBuyItem = null;
       editingExpenseIdx = idx;
       clearPendingReceipt();
+      clearExpReceiptError();
       document.getElementById('exp-modal-title').textContent = '✎ 調整價格／編輯明細';
-      document.getElementById('exp-modal-sub').textContent = '修改後會自動同步更新 Google 試算表';
+      document.getElementById('exp-modal-sub').textContent = '修改後會原地同步更新 Google 試算表同一筆費用';
       document.getElementById('exp-save-btn').textContent = '儲存修改並同步';
       document.getElementById('exp-skip-btn').classList.add('hidden');
       document.getElementById('exp-date').value = normalizeExpDate(target.date) || '12/31';
@@ -3345,6 +3632,7 @@
       const isExtra = rawNote.includes('[額外]');
       const tp = document.getElementById('exp-trans-pool'); if (tp) tp.checked = !isExtra;
       document.getElementById('exp-note').value = rawNote.replace(/\s*\[額外\]\s*/g, '').trim();
+      const ru = document.getElementById('exp-receipt-url'); if (ru) ru.value = getSafeReceiptUrl(target.receiptUrl);
       const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex'); updateExpPreview(); updateExpPoolHint();
     }
     function openShoppingBuyModal(idx) {
@@ -3353,6 +3641,7 @@
       pendingBuyItem = item;
       editingExpenseIdx = null;
       clearPendingReceipt();
+      clearExpReceiptError();
       const parsed = parseShoppingPrice(item.price);
       document.getElementById('exp-modal-title').textContent = item.done ? '🛍️ 補記採買實付金額' : '🛍️ 已買！自訂實付價格並記進總花費';
       document.getElementById('exp-modal-sub').textContent = item.price ? `參考價：${item.price}（可直接改為實際付款金額）` : '輸入實際付款金額，將同步計入「總花費」';
@@ -3366,12 +3655,13 @@
       document.getElementById('exp-cur').value = parsed.currency || 'JPY';
       document.getElementById('exp-amt').value = parsed.amount || '';
       document.getElementById('exp-note').value = '來自採買清單';
+      const ru = document.getElementById('exp-receipt-url'); if (ru) ru.value = '';
       const m = document.getElementById('expense-modal'); m.classList.remove('hidden'); m.classList.add('flex');
       updateExpPreview();
       updateExpPoolHint();
       setTimeout(() => document.getElementById('exp-amt')?.focus(), 60);
     }
-    function closeExpenseModal() { pendingBuyItem = null; editingExpenseIdx = null; clearPendingReceipt(); const m = document.getElementById('expense-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    function closeExpenseModal() { pendingBuyItem = null; editingExpenseIdx = null; clearPendingReceipt(); clearExpReceiptError(); const m = document.getElementById('expense-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     function checkOnlyWithoutExpense() {
       const target = pendingBuyItem;
       closeExpenseModal();
@@ -3381,6 +3671,14 @@
     async function saveNewExpense() {
       const item = document.getElementById('exp-item').value.trim(), orig = Number(document.getElementById('exp-amt').value || 0);
       if (!item || orig <= 0) { showToast('請輸入項目與有效金額', '提示'); return; }
+      const rawReceiptInput = (document.getElementById('exp-receipt-url')?.value || '').trim();
+      const receiptCheck = validateReceiptUrl(rawReceiptInput);
+      if (!receiptCheck.valid) {
+        showExpReceiptError(receiptCheck.error);
+        showToast(receiptCheck.error, '格式錯誤');
+        return;
+      }
+      clearExpReceiptError();
       const linkedBuy = pendingBuyItem;
       const editIdx = editingExpenseIdx;
       const oldTarget = (editIdx !== null) ? TRIP.onsiteExpenses[editIdx] : null;
@@ -3390,7 +3688,16 @@
       let note = document.getElementById('exp-note').value.trim().replace(/\s*\[額外\]\s*/g, '').trim();
       const useTransPool = document.getElementById('exp-trans-pool')?.checked !== false;
       if (cat === '交通' && !useTransPool) note = note ? `${note} [額外]` : '[額外]';
-      const entry = { date: document.getElementById('exp-date').value, cat, item, currency: document.getElementById('exp-cur').value, orig, pay: document.getElementById('exp-pay').value, note };
+      const entry = {
+        date: document.getElementById('exp-date').value,
+        cat,
+        item,
+        currency: document.getElementById('exp-cur').value,
+        orig,
+        pay: document.getElementById('exp-pay').value,
+        note,
+        receiptUrl: receiptCheck.url
+      };
 
       if (photoBlob) await saveReceiptPhoto(entry.date, entry.item, photoBlob);
       if (linkedBuy && !linkedBuy.done) {
@@ -3405,7 +3712,10 @@
         TRIP = normalizeData(LAST_RAW_DATA);
       }
       state.expCollapsed[normalizeExpDate(entry.date)] = false;
-      document.getElementById('exp-item').value = ''; document.getElementById('exp-amt').value = ''; document.getElementById('exp-note').value = '';
+      document.getElementById('exp-item').value = '';
+      document.getElementById('exp-amt').value = '';
+      document.getElementById('exp-note').value = '';
+      const ru = document.getElementById('exp-receipt-url'); if (ru) ru.value = '';
       closeExpenseModal();
       if (!stayInChecklist) state.expSub = 'onsite';
       render();
@@ -3418,6 +3728,9 @@
         return;
       }
       const res = await flushPendingOps({ silent: true });
+      if (res.authFailed) {
+        return;
+      }
       if (res.offline) {
         showToast(`網路不穩，已存本機待同步（${pendingOps.length} 筆）`, '離線暫存');
       } else if (res.failed === 0 && res.flushed > 0) {
@@ -3443,6 +3756,9 @@
         return;
       }
       const res = await flushPendingOps({ silent: true });
+      if (res.authFailed) {
+        return;
+      }
       if (res.offline) {
         showToast(`網路不穩，刪除已暫存待同步（${pendingOps.length} 筆）`, '離線暫存');
       } else if (res.failed === 0 && res.flushed > 0) {

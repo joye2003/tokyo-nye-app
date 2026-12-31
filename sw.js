@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tokyo-nye-pwa-v6.7';
+const CACHE_NAME = 'tokyo-nye-pwa-v6.8';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -62,8 +62,18 @@ function fetchWithTimeout(req, ms = 3500) {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Never cache Apps Script API requests
-  if (url.hostname.includes('script.google.com') || url.hostname.includes('script.googleusercontent.com')) {
+  // Never cache Apps Script API, Google Drive/Docs, or tokenized/API requests
+  if (
+    url.hostname.includes('script.google.com') ||
+    url.hostname.includes('script.googleusercontent.com') ||
+    url.hostname.includes('drive.google.com') ||
+    url.hostname.includes('docs.google.com') ||
+    url.hostname.includes('googleusercontent.com') ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/api' ||
+    url.searchParams.has('token') ||
+    event.request.headers.has('authorization')
+  ) {
     return;
   }
   if (event.request.method !== 'GET') return;
