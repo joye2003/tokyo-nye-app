@@ -1,7 +1,8 @@
-const CACHE_NAME = 'tokyo-nye-pwa-v6.6';
-const STATIC_ASSETS = [
+const CACHE_NAME = 'tokyo-nye-pwa-v6.7';
+const CORE_ASSETS = [
   './',
   './index.html',
+  './styles.css',
   './manifest.json',
   './apple-touch-icon.png',
   './icon-192.png',
@@ -13,14 +14,21 @@ const STATIC_ASSETS = [
   './vault/doc_4.enc',
   './vault/doc_5.enc',
   './vault/doc_6.enc',
-  './vault/doc_7.enc',
+  './vault/doc_7.enc'
+];
+const OPTIONAL_CDN_ASSETS = [
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js',
   'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(CORE_ASSETS);
+      await Promise.allSettled(OPTIONAL_CDN_ASSETS.map((u) => cache.add(u).catch(() => {})));
+    }).then(() => self.skipWaiting())
   );
 });
 
@@ -32,6 +40,26 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function isSafeToCache(url, res) {
+  if (!res || res.status !== 200) return false;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  // Prevent captive portals returning text/html from poisoning CSS/JS/binary assets
+  if (/\.(css|js|png|svg|json|enc)$/i.test(url.pathname) && ct.includes('text/html')) {
+    return false;
+  }
+  return true;
+}
+
+function fetchWithTimeout(req, ms = 3500) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    fetch(req).then(
+      (res) => { clearTimeout(timer); resolve(res); },
+      (err) => { clearTimeout(timer); reject(err); }
+    );
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   // Never cache Apps Script API requests
@@ -40,15 +68,39 @@ self.addEventListener('fetch', (event) => {
   }
   if (event.request.method !== 'GET') return;
 
+  const isSameOrigin = url.origin === self.location.origin;
+  const isUnpkg = url.hostname.includes('unpkg.com');
+  if (!isSameOrigin && !isUnpkg) return;
+
+  const isDocument = event.request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
+
+  // Cache-first for static assets (styles.css, vault files, icons, versioned unpkg libs)
+  if (!isDocument) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((res) => {
+          if (isSafeToCache(url, res)) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-first with timeout fallback to cache for HTML so updates arrive online without hanging on weak 5G
   event.respondWith(
-    fetch(event.request)
+    fetchWithTimeout(event.request, 3500)
       .then((res) => {
-        if (res && res.status === 200 && (url.origin === self.location.origin || url.hostname.includes('unpkg.com'))) {
+        if (isSafeToCache(url, res)) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
         return res;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(event.request).then((c) => c || caches.match('./index.html')))
   );
 });
