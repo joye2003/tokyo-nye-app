@@ -73,6 +73,51 @@
       transform: translate(-50%, -50%);
     }
     .safe-pb { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
+    /* v6.10 Ledger presentation styles */
+    .exp-tabular { font-variant-numeric: tabular-nums; }
+    .exp-hero-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
+    .exp-hero-total { font-size: 1.25rem; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .exp-hero-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr)); gap: 0.5rem; }
+    .exp-wrap-bar { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+    .exp-wrap-bar > * { max-width: 100%; overflow-wrap: anywhere; }
+    .exp-row { padding: 0.6875rem 0.875rem 0.375rem; background: #FFFFFF; }
+    .exp-row-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.375rem 0.75rem; flex-wrap: wrap; }
+    .exp-row-left { min-width: 0; flex: 1 1 9rem; }
+    .exp-item-title { font-size: 0.8125rem; font-weight: 600; color: #1F1E1C; line-height: 1.38; overflow-wrap: anywhere; word-break: break-word; margin: 0; }
+    .exp-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.375rem; margin-top: 0.25rem; font-size: 0.6875rem; line-height: 1.35; color: #6B655B; }
+    .exp-meta-base { min-width: 0; overflow-wrap: anywhere; }
+    .exp-meta-inpool { color: #4E7A66; font-weight: 500; }
+    .exp-badge { display: inline-flex; align-items: center; padding: 0.0625rem 0.375rem; border-radius: 0.3125rem; font-size: 0.6875rem; font-weight: 600; line-height: 1.35; white-space: nowrap; max-width: 100%; }
+    .exp-badge-over { background: #C24B38; color: #FFFFFF; }
+    .exp-badge-extra { background: #F8EAE6; color: #B34332; border: 1px solid #ECCBC2; }
+    .exp-badge-pending { background: #FFF9EE; color: #9A5B13; border: 1px solid #E8D5B5; }
+    .exp-badge-unconfirmed { background: #FEF3C7; color: #92400E; border: 1px solid #F5D08A; }
+    .exp-row-amt { flex: 0 0 auto; margin-left: auto; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; max-width: 100%; }
+    .exp-amt-twd { font-size: 0.8125rem; font-weight: 700; color: #1F1E1C; line-height: 1.35; white-space: nowrap; margin: 0; }
+    .exp-amt-orig { font-size: 0.6875rem; font-weight: 500; color: #6B655B; line-height: 1.35; white-space: nowrap; margin: 0.0625rem 0 0; }
+    .exp-note-block { margin-top: 0.375rem; min-width: 0; }
+    .exp-note-short { font-size: 0.75rem; color: #756E63; line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; margin: 0; }
+    .exp-note-clamped { font-size: 0.75rem; color: #756E63; line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; margin: 0; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+    .exp-note-full { font-size: 0.75rem; color: #4A463F; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; word-break: break-word; margin: 0; padding: 0.4375rem 0.625rem; border-radius: 0.625rem; background: #FAF8F3; border: 1px solid #ECE6DA; }
+    .exp-note-toggle { display: inline-flex; align-items: center; gap: 0.3125rem; min-height: 44px; min-width: 44px; padding: 0.25rem 0.625rem; margin-top: 0.25rem; border-radius: 0.625rem; background: #FAF7F0; border: 1px solid #E5DFD3; color: #2E4A62; font-size: 0.75rem; font-weight: 600; line-height: 1.3; cursor: pointer; max-width: 100%; text-align: left; }
+    .exp-sublist-box { margin-top: 0.375rem; padding: 0.5rem 0.625rem; border-radius: 0.625rem; background: #FAF8F3; border: 1px solid #ECE6DA; font-size: 0.75rem; line-height: 1.45; }
+    .exp-sublist-remark { color: #6B655B; white-space: pre-line; overflow-wrap: anywhere; word-break: break-word; margin: 0; }
+    .exp-sublist-remark-top { padding-bottom: 0.375rem; margin-bottom: 0.25rem; border-bottom: 1px solid #EAE4D7; }
+    .exp-sublist-remark-bottom { padding-top: 0.375rem; margin-top: 0.25rem; border-top: 1px solid #EAE4D7; }
+    .exp-sublist { list-style: none; margin: 0; padding: 0; }
+    .exp-sub-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.1875rem 0.75rem; flex-wrap: wrap; padding: 0.3125rem 0; border-bottom: 1px dashed #E8E1D3; }
+    .exp-sub-row:first-child { padding-top: 0; }
+    .exp-sub-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .exp-sub-left { display: flex; align-items: baseline; gap: 0.3125rem; min-width: 0; flex: 1 1 8.5rem; }
+    .exp-sub-num { flex-shrink: 0; color: #8C8476; font-variant-numeric: tabular-nums; }
+    .exp-sub-name { min-width: 0; color: #2D2A26; overflow-wrap: anywhere; word-break: break-word; }
+    .exp-sub-amt { flex: 0 0 auto; margin-left: auto; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; font-weight: 600; color: #1F1E1C; }
+    .exp-row-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.375rem; padding-top: 0.25rem; border-top: 1px solid #F4F0E8; }
+    .exp-act-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: 44px; min-width: 44px; padding: 0 0.625rem; border-radius: 0.625rem; font-size: 0.75rem; font-weight: 600; line-height: 1.2; cursor: pointer; white-space: nowrap; }
+    .exp-act-receipt { margin-right: auto; background: #EEF5F1; border: 1px solid #C5DDD0; color: #2F5B48; }
+    .exp-act-edit { background: #FAF8F3; border: 1px solid #DFD8CA; color: #2E4A62; }
+    .exp-act-del { background: #FFFFFF; border: 1px solid #EDE8DE; color: #8C8476; }
+    .exp-act-del:hover, .exp-act-del:active { color: #C24B38; border-color: #ECCBC2; background: #FDF4F2; }
   </style>
 </head>
 <body class="m-0 p-0 antialiased">
@@ -80,13 +125,13 @@
 
     <!-- Top Header -->
     <header class="sticky top-0 z-30 bg-[#F6F3EC]/95 backdrop-blur border-b border-[#E5DFD3] px-4 pt-3 pb-2.5">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2 min-w-0">
           <span class="inline-block w-2 h-2 rounded-full bg-[#C24B38] shrink-0"></span>
           <h1 class="text-[16px] font-semibold tracking-tight text-[#1F1E1C] whitespace-nowrap">東京跨年手札</h1>
           <span class="hidden min-[420px]:inline text-[11px] px-1.5 py-0.5 rounded bg-[#EAE4D7] text-[#6B655B] font-medium shrink-0">12/31–1/9</span>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 flex-wrap max-w-full">
           <button id="boarding-hdr-btn" onclick="toggleBoarding()" class="flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-semibold border transition cursor-pointer">
             <span>✈</span><span>登機</span>
           </button>
@@ -125,7 +170,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.9</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.10</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -1351,6 +1396,7 @@
       expDayFilter: 'ALL',
       expNewestFirst: true,
       expCollapsed: {},
+      expNoteExpanded: {},
       expSub: 'overview',
       guideSub: 'promos',
       wifiCat: 'all',
@@ -2780,6 +2826,129 @@
       { key: '行前', badge: '行前', label: '台灣預購' }
     ];
     function toggleExpDay(key) { state.expCollapsed[key] = !state.expCollapsed[key]; render(); }
+    function getExpenseRowKey(e) {
+      if (e._clientId) return `cid:${e._clientId}`;
+      if (e.row !== undefined && e.row !== null && e.row !== '') return `row:${e.row}:${e._idx}`;
+      return `idx:${e._idx}`;
+    }
+    function toggleExpNote(key) {
+      if (!key) return;
+      state.expNoteExpanded[key] = !state.expNoteExpanded[key];
+      render();
+    }
+    function visualNoteLen(str) {
+      let n = 0;
+      for (const ch of String(str || '')) {
+        n += ch.charCodeAt(0) > 0x7f ? 1 : 0.55;
+      }
+      return n;
+    }
+    function parseExpenseNote(rawNote) {
+      const raw = String(rawNote || '');
+      const trimmed = raw.trim();
+      if (!trimmed) return { mode: 'empty', raw };
+
+      // Conservative numbered-list parser: requires contiguous 1..N (N >= 2)
+      // with explicit currency+amount per item; preserves original text, order,
+      // currency symbols, amounts, prefix, and suffix verbatim. Falls back to raw text if ambiguous.
+      const toHalfDigit = s => s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+      const circledBase = 0x2460;
+      const markerRe = /(^|[\n\r;；|｜:：\s、,，])(?:([０-９\d]{1,2})\s*([.．、)）])(?!\d)|[（(]([０-９\d]{1,2})[)）]|([\u2460-\u2473]))/gu;
+      const candidates = [];
+      let m;
+      while ((m = markerRe.exec(raw)) !== null) {
+        const delim = m[1] || '';
+        const start = m.index + delim.length;
+        const end = m.index + m[0].length;
+        let num = 0;
+        if (m[2]) num = parseInt(toHalfDigit(m[2]), 10);
+        else if (m[4]) num = parseInt(toHalfDigit(m[4]), 10);
+        else if (m[5]) num = m[5].charCodeAt(0) - circledBase + 1;
+        if (num >= 1 && num <= 50) {
+          candidates.push({ num, start, end, label: raw.slice(start, end) });
+        }
+      }
+
+      const amtUnitRe = /(?:(?:NT\$|US\$|JPY\s*|TWD\s*|[¥￥])\s*\d+(?:,\d{3})*(?:\.\d+)?|\d+(?:,\d{3})*(?:\.\d+)?\s*(?:円|日圓|日幣))/g;
+
+      const extractItemNameAndAmt = (seg) => {
+        const cleanSeg = seg.trim().replace(/[;；|｜,，、\s]+$/, '').trim();
+        if (!cleanSeg) return null;
+        const matches = [...cleanSeg.matchAll(amtUnitRe)];
+        if (!matches.length) return null;
+        const last = matches[matches.length - 1];
+        let before = cleanSeg.slice(0, last.index);
+        let after = cleanSeg.slice(last.index + last[0].length).trim();
+        // Allow matching parentheses wrapping only the amount, e.g. 品名（¥1,200）
+        if ((after === ')' && before.trimEnd().endsWith('(')) || (after === '）' && before.trimEnd().endsWith('（'))) {
+          before = before.trimEnd().slice(0, -1);
+          after = '';
+        }
+        if (after) return null;
+        const nameRaw = before.trim().replace(/[:：\-–—]\s*$/, '').trim();
+        if (!nameRaw) return null;
+        return { name: nameRaw, amount: last[0] };
+      };
+
+      const extractLastItemAndSuffix = (seg) => {
+        const trimmedStart = seg.replace(/^\s+/, '');
+        if (!trimmedStart) return null;
+        // Prefer splitting at an explicit delimiter (\n, ;, ；, |, ｜) whose left side parses cleanly
+        const seps = [...trimmedStart.matchAll(/[\n\r;；|｜]/g)];
+        for (const s of seps) {
+          const firstPart = trimmedStart.slice(0, s.index);
+          const parsedFirst = extractItemNameAndAmt(firstPart);
+          if (parsedFirst) {
+            const suffix = trimmedStart.slice(s.index + 1).trim();
+            return { item: parsedFirst, suffix };
+          }
+        }
+        const parsedWhole = extractItemNameAndAmt(trimmedStart);
+        if (parsedWhole) return { item: parsedWhole, suffix: '' };
+        return null;
+      };
+
+      for (let i = 0; i < candidates.length; i++) {
+        if (candidates[i].num !== 1) continue;
+        const seq = [candidates[i]];
+        let expected = 2;
+        for (let j = i + 1; j < candidates.length; j++) {
+          if (candidates[j].num === expected) {
+            seq.push(candidates[j]);
+            expected++;
+          }
+        }
+        if (seq.length < 2) continue;
+
+        const prefix = raw.slice(0, seq[0].start).trim();
+        const items = [];
+        let ok = true;
+        for (let k = 0; k < seq.length - 1; k++) {
+          const seg = raw.slice(seq[k].end, seq[k + 1].start);
+          const parsed = extractItemNameAndAmt(seg);
+          if (!parsed) { ok = false; break; }
+          items.push({ numLabel: seq[k].label.trim(), name: parsed.name, amount: parsed.amount });
+        }
+        if (!ok) continue;
+
+        const lastSeg = raw.slice(seq[seq.length - 1].end);
+        const lastParsed = extractLastItemAndSuffix(lastSeg);
+        if (!lastParsed) continue;
+        items.push({ numLabel: seq[seq.length - 1].label.trim(), name: lastParsed.item.name, amount: lastParsed.item.amount });
+
+        return {
+          mode: 'multi',
+          raw,
+          prefix,
+          items,
+          suffix: lastParsed.suffix
+        };
+      }
+
+      const nonEmptyLines = trimmed.split(/\r?\n/).filter(l => l.trim().length > 0);
+      const isLong = nonEmptyLines.length > 1 || visualNoteLen(trimmed) > 24;
+      return { mode: isLong ? 'long' : 'short', raw };
+    }
 
     const OVERLAP_BUDGET_CAPS = {
       card: 15000,     // 刷卡（TWD）：熊本熊實體卡、備用卡 (Visa/MC)、玉山Wallet PayPay
@@ -2922,9 +3091,9 @@
         const barWidth = p.remaining < 0 ? 100 : pct;
         return `
           <div data-overlap-pool="${p.id}" data-used="${p.used}" data-remaining="${p.remaining}">
-            <div class="flex justify-between items-baseline text-xs mb-1 gap-2">
-              <span class="font-semibold">${p.icon} ${p.label} <span class="font-mono font-normal text-[11px] text-[#6B655B]">NT$${fmtMoney2(p.used)} / ${fmtNum(p.budget)}</span></span>
-              <span class="font-mono font-bold shrink-0 ${p.remaining < 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${p.remaining < 0 ? `超支 +NT$${fmtMoney2(p.over)}` : `剩 NT$${fmtMoney2(p.remaining)}`}</span>
+            <div class="flex justify-between items-baseline text-xs mb-1 gap-x-2 gap-y-0.5 exp-wrap-bar">
+              <span class="font-semibold min-w-0">${p.icon} ${p.label} <span class="font-mono exp-tabular font-normal text-[11px] text-[#6B655B]">NT$${fmtMoney2(p.used)} / ${fmtNum(p.budget)}</span></span>
+              <span class="font-mono exp-tabular font-bold shrink-0 ml-auto ${p.remaining < 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${p.remaining < 0 ? `超支 +NT$${fmtMoney2(p.over)}` : `剩 NT$${fmtMoney2(p.remaining)}`}</span>
             </div>
             <div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full transition-all ${barCls}" style="width:${barWidth}%"></div></div>
           </div>
@@ -2938,26 +3107,26 @@
         : '';
       const poolCardHtml = `
         <div class="card-surface rounded-2xl p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center justify-between gap-2 exp-wrap-bar">
             <h3 class="text-xs font-bold text-[#1F1E1C]">💧 即時預算池水位（超過才加進總花費）</h3>
             <span class="text-[10px] text-[#8C8476] shrink-0">自動抓試算表上限</span>
           </div>
           <div>
-            <div class="flex justify-between items-baseline text-xs mb-1 gap-2">
-              <span class="font-semibold">🍜 自理餐飲 <span class="font-mono font-normal text-[11px] text-[#6B655B]">NT$${fmtTwdSmart(foodSpentTwd)} / ${fmtNum(foodCapTwd)}</span></span>
-              <span class="font-mono font-bold shrink-0 ${foodOver > 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${foodOver > 0 ? `超支 +NT$${fmtTwdSmart(foodOver)}` : `剩 NT$${fmtTwdSmart(foodRemain)}`}</span>
+            <div class="flex justify-between items-baseline text-xs mb-1 gap-x-2 gap-y-0.5 exp-wrap-bar">
+              <span class="font-semibold min-w-0">🍜 自理餐飲 <span class="font-mono exp-tabular font-normal text-[11px] text-[#6B655B]">NT$${fmtTwdSmart(foodSpentTwd)} / ${fmtNum(foodCapTwd)}</span></span>
+              <span class="font-mono exp-tabular font-bold shrink-0 ml-auto ${foodOver > 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${foodOver > 0 ? `超支 +NT$${fmtTwdSmart(foodOver)}` : `剩 NT$${fmtTwdSmart(foodRemain)}`}</span>
             </div>
             <div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full transition-all ${foodOver > 0 ? 'bg-[#C24B38]' : poolBarColor(foodPct)}" style="width:${foodOver > 0 ? 100 : foodPct}%"></div></div>
           </div>
           <div>
-            <div class="flex justify-between items-baseline text-xs mb-1 gap-2">
-              <span class="font-semibold">🚇 市區交通 <span class="font-mono font-normal text-[11px] text-[#6B655B]">¥${fmtNum(transSpentJpy)} / ¥${fmtNum(transCapJpy)}</span></span>
-              <span class="font-mono font-bold shrink-0 ${transOverJpy > 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${transOverJpy > 0 ? `超支 +¥${fmtNum(transOverJpy)}` : `剩 ¥${fmtNum(transRemainJpy)}`}</span>
+            <div class="flex justify-between items-baseline text-xs mb-1 gap-x-2 gap-y-0.5 exp-wrap-bar">
+              <span class="font-semibold min-w-0">🚇 市區交通 <span class="font-mono exp-tabular font-normal text-[11px] text-[#6B655B]">¥${fmtNum(transSpentJpy)} / ¥${fmtNum(transCapJpy)}</span></span>
+              <span class="font-mono exp-tabular font-bold shrink-0 ml-auto ${transOverJpy > 0 ? 'text-[#C24B38]' : 'text-[#2F5B48]'}">${transOverJpy > 0 ? `超支 +¥${fmtNum(transOverJpy)}` : `剩 ¥${fmtNum(transRemainJpy)}`}</span>
             </div>
             <div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full transition-all ${transOverJpy > 0 ? 'bg-[#C24B38]' : poolBarColor(transPct)}" style="width:${transOverJpy > 0 ? 100 : transPct}%"></div></div>
           </div>
           <div class="pt-2.5 border-t border-[#EAE4D7] space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center justify-between gap-2 exp-wrap-bar">
               <h4 class="text-xs font-bold text-[#1F1E1C]">📊 刷卡・現金・購物預算池</h4>
               <span class="text-[10px] text-[#8C8476] shrink-0">重疊顯示・不重複加總</span>
             </div>
@@ -2985,15 +3154,15 @@
         bodyHtml = `
           ${poolCardHtml}
           <div class="card-surface rounded-2xl p-3.5 space-y-3">
-            <div class="flex justify-between"><h3 class="text-xs font-semibold">日本現場花費分類（實付統計）</h3><span class="text-[11px] text-[#8C8476]">1 JPY = NT$${rate}</span></div>
-            ${catTotals.length ? catTotals.map(c => { const p = onsiteRealTotal ? Math.round((c.twd/onsiteRealTotal)*100) : 0; return `<div><div class="flex justify-between text-xs mb-1"><span>${c.cat}</span><span class="font-mono font-semibold">NT$${fmtTwdSmart(c.twd)} (${p}%)</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#2E4A62]" style="width:${p}%"></div></div></div>`; }).join('') : '<p class="text-xs text-[#8C8476]">尚無日本現場記帳資料，點「📷 拍照」或「＋ 記一筆」即可統計。</p>'}
+            <div class="flex justify-between gap-2 exp-wrap-bar"><h3 class="text-xs font-semibold">日本現場花費分類（實付統計）</h3><span class="text-[11px] text-[#8C8476]">1 JPY = NT$${rate}</span></div>
+            ${catTotals.length ? catTotals.map(c => { const p = onsiteRealTotal ? Math.round((c.twd/onsiteRealTotal)*100) : 0; return `<div><div class="flex justify-between text-xs mb-1 gap-2 exp-wrap-bar"><span>${c.cat}</span><span class="font-mono exp-tabular font-semibold">NT$${fmtTwdSmart(c.twd)} (${p}%)</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#2E4A62]" style="width:${p}%"></div></div></div>`; }).join('') : '<p class="text-xs text-[#8C8476]">尚無日本現場記帳資料，點「📷 拍照」或「＋ 記一筆」即可統計。</p>'}
           </div>
           ${activeGroups.length ? `
             <div class="card-surface rounded-2xl p-3.5 space-y-2">
               <h3 class="text-xs font-semibold">每日花費小計（點任一天看明細）</h3>
               ${activeGroups.map(g => {
                 const p = onsiteRealTotal ? Math.round((g.twdSum / onsiteRealTotal) * 100) : 0;
-                return `<div onclick="state.expSub='onsite';state.expDayFilter='${esc(g.key)}';render()" class="py-1 cursor-pointer"><div class="flex justify-between text-xs mb-1"><span><b class="text-[#2E4A62] mr-1">${esc(g.badge)}</b>${esc(g.label)} (${g.rows.length})</span><span class="font-mono font-semibold text-[#C24B38]">NT$${fmtTwdSmart(g.twdSum)}</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#C24B38]" style="width:${p}%"></div></div></div>`;
+                return `<div onclick="state.expSub='onsite';state.expDayFilter='${esc(g.key)}';render()" class="py-1 cursor-pointer"><div class="flex justify-between text-xs mb-1 gap-2 exp-wrap-bar"><span><b class="text-[#2E4A62] mr-1">${esc(g.badge)}</b>${esc(g.label)} (${g.rows.length})</span><span class="font-mono exp-tabular font-semibold text-[#C24B38]">NT$${fmtTwdSmart(g.twdSum)}</span></div><div class="w-full h-2 rounded-full bg-[#EFECE4] overflow-hidden"><div class="h-full rounded-full bg-[#C24B38]" style="width:${p}%"></div></div></div>`;
               }).join('')}
             </div>
           ` : ''}
@@ -3004,12 +3173,12 @@
         const visibleGroups = state.expDayFilter === 'ALL' ? activeGroups : activeGroups.filter(g => g.key === state.expDayFilter);
         const receiptCount = Object.keys(receiptCache).length;
         const receiptExportBar = `
-          <div class="card-surface rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 bg-[#FAF7F0]">
+          <div class="card-surface rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 bg-[#FAF7F0] exp-wrap-bar">
             <div class="min-w-0">
-              <p class="text-xs font-semibold text-[#1F1E1C]">🧾 本機收據照片：<span class="font-mono text-[#2F5B48]">${receiptCount}</span> 張</p>
+              <p class="text-xs font-semibold text-[#1F1E1C]">🧾 本機收據照片：<span class="font-mono exp-tabular text-[#2F5B48]">${receiptCount}</span> 張</p>
               <p class="text-[10px] text-[#6B655B]">可打包 ZIP 或存進相簿</p>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div class="flex items-center gap-1.5 exp-wrap-bar">
               <button onclick="exportAllReceiptsZip()" class="inline-flex items-center justify-center h-7 px-2.5 rounded-lg bg-[#2E4A62] text-white text-[11px] font-semibold whitespace-nowrap cursor-pointer">📦 下載 ZIP</button>
               <button onclick="shareAllReceiptsToPhotos()" class="inline-flex items-center justify-center h-7 px-2.5 rounded-lg bg-white border border-[#DFD8CA] text-[#1F1E1C] text-[11px] font-semibold whitespace-nowrap cursor-pointer">↗ 存相簿</button>
             </div>
@@ -3023,7 +3192,7 @@
               <button onclick="state.expDayFilter='ALL';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter==='ALL'?'bg-[#1F1E1C] text-white border-[#1F1E1C] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">全部 (${onsite.length})</button>
               ${activeGroups.map(g => `<button onclick="state.expDayFilter='${esc(g.key)}';render()" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border cursor-pointer ${state.expDayFilter===g.key?'bg-[#C24B38] text-white border-[#C24B38] font-semibold':'bg-white text-[#5E584F] border-[#E5DFD3]'}">${g.badge===g.key?esc(g.badge):`${esc(g.badge)}・${esc(g.key)}`} (${g.rows.length})</button>`).join('')}
             </div>
-            <div class="flex items-center justify-between text-[11px] text-[#6B655B] px-0.5">
+            <div class="flex items-center justify-between gap-2 text-[11px] text-[#6B655B] px-0.5 exp-wrap-bar">
               <span>依日期分區（共 ${activeGroups.length} 天有記帳）</span>
               <button onclick="state.expNewestFirst=!state.expNewestFirst;render()" class="text-[#2E4A62] font-medium underline cursor-pointer">${state.expNewestFirst ? '⇅ 最新日期在上' : '⇅ 第 1 天排到最後'}</button>
             </div>
@@ -3031,17 +3200,17 @@
               const c = Boolean(state.expCollapsed[g.key]);
               return `
                 <section class="card-surface rounded-2xl overflow-hidden shadow-xs">
-                  <div onclick="toggleExpDay('${esc(g.key)}')" class="px-3.5 py-2.5 bg-[#FAF7F0] border-b ${c ? 'border-transparent' : 'border-[#EAE4D7]'} flex items-center justify-between gap-2 cursor-pointer">
+                  <div onclick="toggleExpDay('${esc(g.key)}')" class="px-3.5 py-2.5 bg-[#FAF7F0] border-b ${c ? 'border-transparent' : 'border-[#EAE4D7]'} flex items-center justify-between gap-2 cursor-pointer exp-wrap-bar">
                     <div class="flex items-center gap-2 min-w-0">
                       <span class="px-2 py-0.5 rounded-md bg-[#2E4A62] text-white text-[10px] font-bold shrink-0">${esc(g.badge)}</span>
                       <p class="text-xs font-semibold text-[#1F1E1C] truncate">${esc(g.label)} <span class="text-[11px] font-normal text-[#8C8476]">(${g.rows.length} 筆)</span></p>
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                      <div class="text-right">
-                        <p class="text-xs font-mono font-bold text-[#C24B38]">NT$${fmtTwdSmart(g.twdSum)}</p>
-                        ${g.jpySum > 0 ? `<p class="text-[10px] font-mono text-[#6B655B]">¥${fmtNum(g.jpySum)}</p>` : ''}
+                    <div class="flex items-center gap-2 ml-auto exp-wrap-bar">
+                      <div class="text-right exp-tabular">
+                        <p class="text-xs font-mono font-bold text-[#C24B38] whitespace-nowrap">NT$${fmtTwdSmart(g.twdSum)}</p>
+                        ${g.jpySum > 0 ? `<p class="text-[10px] font-mono text-[#6B655B] whitespace-nowrap">¥${fmtNum(g.jpySum)}</p>` : ''}
                       </div>
-                      <button onclick="event.stopPropagation();openExpenseModal('${esc(g.key)}')" class="text-[11px] px-2 py-1 rounded-lg bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記這天</button>
+                      <button onclick="event.stopPropagation();openExpenseModal('${esc(g.key)}')" class="text-[11px] px-2 py-1 rounded-lg bg-[#C24B38] text-white font-semibold cursor-pointer whitespace-nowrap">＋ 記這天</button>
                       <span class="text-[11px] text-[#8C8476]">${c ? '▼' : '▲'}</span>
                     </div>
                   </div>
@@ -3049,26 +3218,93 @@
                     <div class="divide-y divide-[#F2EFE8]">
                       ${g.rows.map(e => {
                         const hasPhoto = Boolean(receiptCache[makeReceiptKey(e.date, e.item)]);
-                        return `
-                          <div class="px-3.5 py-2.5 flex items-start justify-between gap-2 bg-white">
-                            <div class="min-w-0 flex-1">
-                              <div class="flex items-center gap-1.5 flex-wrap">
-                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F8EAE6] text-[#B34332] font-medium">${esc(e.cat)}</span>
-                                ${e.poolTag ? `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold ${e.poolTag.cls}">${esc(e.poolTag.text)}</span>` : ''}
-                                ${e._pending ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFF9EE] border border-[#E8D5B5] text-[#B87424] font-semibold">待同步</span>` : ''}
-                                <span class="text-[11px] text-[#6B655B] truncate">${esc(e.pay)}</span>
-                                ${hasPhoto ? `<button onclick="openReceiptPhoto('${esc(e.date)}','${esc(e.item)}')" class="text-[10px] px-1.5 py-0.5 rounded bg-[#EEF5F1] border border-[#C5DDD0] text-[#2F5B48] font-semibold cursor-pointer">🧾 收據</button>` : ''}
-                              </div>
-                              <p class="text-xs font-semibold text-[#1F1E1C] mt-1 leading-snug break-words">${esc(e.item)}</p>
-                              ${e.note ? `<p class="text-[11px] text-[#8C8476] mt-0.5 break-words">${esc(e.note)}</p>` : ''}
+                        const rowKey = getExpenseRowKey(e);
+                        const payRaw = String(e.pay || '').trim();
+                        const isPayUnknown = !payRaw || /未確認|待確認|未知/.test(payRaw);
+                        const isInPoolTag = Boolean(e.poolTag && /預算內/.test(e.poolTag.text));
+                        const isOverTag = Boolean(e.poolTag && /^超支/.test(e.poolTag.text));
+                        const isExtraTag = Boolean(e.poolTag && e.poolTag.text === '額外計入');
+                        const statusRaw = String(e.status || '').trim();
+                        const isStatusUnconfirmed = Boolean(statusRaw && /未確認|待確認/.test(statusRaw) && statusRaw !== payRaw);
+
+                        const metaParts = [esc(e.cat || '未分類')];
+                        if (payRaw && !isPayUnknown) metaParts.push(esc(payRaw));
+                        const inPoolHtml = isInPoolTag ? `<span class="exp-meta-inpool">・預算內</span>` : '';
+
+                        const badgesHtml = [
+                          isOverTag ? `<span class="exp-badge exp-badge-over">${esc(e.poolTag.text)}</span>` : '',
+                          isExtraTag ? `<span class="exp-badge exp-badge-extra">${esc(e.poolTag.text)}</span>` : '',
+                          e._pending ? `<span class="exp-badge exp-badge-pending">待同步</span>` : '',
+                          isPayUnknown ? `<span class="exp-badge exp-badge-unconfirmed">${esc(payRaw || '未知付款')}</span>` : '',
+                          isStatusUnconfirmed ? `<span class="exp-badge exp-badge-unconfirmed">${esc(statusRaw)}</span>` : ''
+                        ].filter(Boolean).join('');
+
+                        const parsedNote = parseExpenseNote(e.note);
+                        const isNoteOpen = Boolean(state.expNoteExpanded[rowKey]);
+                        let noteHtml = '';
+                        if (parsedNote.mode === 'short') {
+                          noteHtml = `<div class="exp-note-block"><p class="exp-note-short">${esc(parsedNote.raw.trim())}</p></div>`;
+                        } else if (parsedNote.mode === 'long') {
+                          noteHtml = `
+                            <div class="exp-note-block">
+                              ${isNoteOpen
+                                ? `<p class="exp-note-full">${esc(parsedNote.raw)}</p>`
+                                : `<p class="exp-note-clamped">${esc(parsedNote.raw.trim())}</p>`}
+                              <button type="button" data-exp-note-toggle="long" data-exp-key="${esc(rowKey)}" aria-expanded="${isNoteOpen ? 'true' : 'false'}" onclick="toggleExpNote(this.dataset.expKey)" class="exp-note-toggle">
+                                <span aria-hidden="true">${isNoteOpen ? '▾' : '▸'}</span>
+                                <span>${isNoteOpen ? '收合備註' : '查看完整備註'}</span>
+                              </button>
                             </div>
-                            <div class="flex items-start gap-1.5 shrink-0">
-                              <div class="text-right">
-                                <p class="text-xs font-mono font-bold text-[#1F1E1C]">NT$${fmtTwdSmart(e.twd)}</p>
-                                ${e.currency==='JPY'?`<p class="text-[11px] font-mono text-[#6B655B]">¥${fmtNum(e.orig)}</p>`:''}
+                          `;
+                        } else if (parsedNote.mode === 'multi') {
+                          const itemCount = parsedNote.items.length;
+                          noteHtml = `
+                            <div class="exp-note-block">
+                              <button type="button" data-exp-note-toggle="multi" data-exp-key="${esc(rowKey)}" aria-expanded="${isNoteOpen ? 'true' : 'false'}" onclick="toggleExpNote(this.dataset.expKey)" class="exp-note-toggle">
+                                <span aria-hidden="true">${isNoteOpen ? '▾' : '▸'}</span>
+                                <span>${isNoteOpen ? `收合明細（${itemCount} 件）` : `查看明細（${itemCount} 件）`}</span>
+                              </button>
+                              ${isNoteOpen ? `
+                                <div class="exp-sublist-box">
+                                  ${parsedNote.prefix ? `<p class="exp-sublist-remark exp-sublist-remark-top">${esc(parsedNote.prefix)}</p>` : ''}
+                                  <ol class="exp-sublist">
+                                    ${parsedNote.items.map(it => `
+                                      <li data-exp-subitem="true" class="exp-sub-row">
+                                        <span class="exp-sub-left">
+                                          <span class="exp-sub-num">${esc(it.numLabel)}</span>
+                                          <span class="exp-sub-name">${esc(it.name)}</span>
+                                        </span>
+                                        <span data-exp-sub-amt="true" class="exp-sub-amt">${esc(it.amount)}</span>
+                                      </li>
+                                    `).join('')}
+                                  </ol>
+                                  ${parsedNote.suffix ? `<p class="exp-sublist-remark exp-sublist-remark-bottom">${esc(parsedNote.suffix)}</p>` : ''}
+                                </div>
+                              ` : ''}
+                            </div>
+                          `;
+                        }
+
+                        return `
+                          <div data-exp-row="true" data-exp-key="${esc(rowKey)}" class="exp-row">
+                            <div class="exp-row-main">
+                              <div class="exp-row-left">
+                                <p class="exp-item-title">${esc(e.item)}</p>
+                                <div class="exp-meta">
+                                  <span class="exp-meta-base">${metaParts.join('・')}${inPoolHtml}</span>
+                                  ${badgesHtml}
+                                </div>
                               </div>
-                              <button onclick="editOnsite(${e._idx})" title="改價／編輯" class="text-[11px] text-[#2E4A62] hover:text-[#1F1E1C] px-1 cursor-pointer">✎</button>
-                              <button onclick="deleteOnsite(${e._idx})" title="刪除" class="text-xs text-[#9A9285] hover:text-[#C24B38] px-1 cursor-pointer">×</button>
+                              <div data-exp-amt="true" class="exp-row-amt">
+                                <p class="exp-amt-twd">NT$${fmtTwdSmart(e.twd)}</p>
+                                ${e.currency==='JPY'?`<p class="exp-amt-orig">¥${fmtNum(e.orig)}</p>`:''}
+                              </div>
+                            </div>
+                            ${noteHtml}
+                            <div class="exp-row-actions">
+                              ${hasPhoto ? `<button type="button" onclick="openReceiptPhoto('${esc(e.date)}','${esc(e.item)}')" class="exp-act-btn exp-act-receipt">🧾 收據</button>` : ''}
+                              <button type="button" onclick="editOnsite(${e._idx})" title="改價／編輯" class="exp-act-btn exp-act-edit">✎ 編輯</button>
+                              <button type="button" onclick="deleteOnsite(${e._idx})" title="刪除" class="exp-act-btn exp-act-del">× 刪除</button>
                             </div>
                           </div>
                         `;
@@ -3124,7 +3360,7 @@
         `;
       }
 
-      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="flex justify-between items-start gap-2"><div><p class="text-[11px] text-[#C8BFB0]">預計總花費（預算封頂＋超支＋額外）</p><p class="text-xl font-bold font-mono mt-0.5 whitespace-nowrap">NT$ ${fmtTwdSmart(grandTotal)}</p></div><div class="flex items-center gap-1.5 shrink-0"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2"><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">固定＋預算池</p><p class="text-sm font-mono font-semibold mt-0.5">NT$ ${fmtTwdSmart(preTotal + totalOver)}</p><p class="text-[10px] mt-0.5 ${totalOver > 0 ? 'text-[#FCA5A5]' : 'text-[#86EFAC]'}">${totalOver > 0 ? `含超支 +NT$${fmtTwdSmart(totalOver)}` : '預算池未超支'}</p></div><div class="bg-white/5 rounded-xl p-2.5"><p class="text-[11px] text-[#C8BFB0]">日本現場實付（記帳實付總花費）</p><p class="text-sm font-mono font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtTwdSmart(onsiteRealTotal)}</p><p class="text-[10px] text-[#C8BFB0] mt-0.5">含預算外 NT$${fmtTwdSmart(extraSpentTwd)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preItemRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">分類＆湘南</button></div>${bodyHtml}</div>`;
+      return `<div class="px-4 pt-3 space-y-3"><div class="p-4 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC]"><div class="exp-hero-top"><div class="min-w-0"><p class="text-[11px] text-[#C8BFB0]">預計總花費（預算封頂＋超支＋額外）</p><p class="exp-hero-total font-bold font-mono mt-0.5">NT$ ${fmtTwdSmart(grandTotal)}</p></div><div class="flex items-center gap-1.5 exp-wrap-bar"><button onclick="startReceiptScan()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#2E4A62] text-white font-semibold cursor-pointer whitespace-nowrap">📷 拍照</button><button onclick="openExpenseModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-[#C24B38] text-white font-semibold cursor-pointer whitespace-nowrap">＋ 記一筆</button></div></div><div class="mt-3 pt-3 border-t border-white/10 exp-hero-grid"><div class="bg-white/5 rounded-xl p-2.5 min-w-0"><p class="text-[11px] text-[#C8BFB0]">固定＋預算池</p><p class="text-sm font-mono exp-tabular font-semibold mt-0.5">NT$ ${fmtTwdSmart(preTotal + totalOver)}</p><p class="text-[10px] mt-0.5 ${totalOver > 0 ? 'text-[#FCA5A5]' : 'text-[#86EFAC]'}">${totalOver > 0 ? `含超支 +NT$${fmtTwdSmart(totalOver)}` : '預算池未超支'}</p></div><div class="bg-white/5 rounded-xl p-2.5 min-w-0"><p class="text-[11px] text-[#C8BFB0]">日本現場實付（記帳實付總花費）</p><p class="text-sm font-mono exp-tabular font-semibold text-[#E87A68] mt-0.5">NT$ ${fmtTwdSmart(onsiteRealTotal)}</p><p class="text-[10px] text-[#C8BFB0] mt-0.5">含預算外 NT$${fmtTwdSmart(extraSpentTwd)}</p></div></div></div><div class="grid grid-cols-4 gap-1 bg-[#EAE4D7] p-1 rounded-xl text-[11px]"><button onclick="state.expSub='overview';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='overview'?'bg-white shadow-xs':''}">總覽</button><button onclick="state.expSub='pretrip';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='pretrip'?'bg-white shadow-xs':''}">行前 (${preItemRows.length})</button><button onclick="state.expSub='onsite';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='onsite'?'bg-white shadow-xs':''}">現場 (${onsite.length})</button><button onclick="state.expSub='shonan';render()" class="py-1.5 rounded-lg font-medium cursor-pointer ${state.expSub==='shonan'?'bg-white shadow-xs':''}">分類＆湘南</button></div>${bodyHtml}</div>`;
     }
 
     // ---- TAB 5: GUIDE (PROMOS + OFFLINE TOKYO WIFI) ----
