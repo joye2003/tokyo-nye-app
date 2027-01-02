@@ -1096,7 +1096,7 @@
       if (/TR866/.test(title)||/BR189/.test(title)) return {lat:null,lng:null,area:'其他',geoWarning:null,geoQuery:null,geoFlight:true};
       // Existing vetted, public reference points; exact names/area labels only.
       const publicAliases=[
-        [/Do-C Gotanda/i,'Do-C Gotanda',false],
+        [/^Do-C Gotanda$/i,'Do-C Gotanda',false],
         [/^下北(?:澤|沢)(?:周邊|一帶)?$/,'下北澤',true],
         [/^吉祥寺(?:周邊|一帶)?$/,'吉祥寺',true],
         [/^芝公園(?:周邊|一帶)?$/,'芝公園',true],
@@ -1104,7 +1104,8 @@
         [/^江(?:之|の)島岩屋$/,'江之島岩屋',false],
         [/^(?:三鷹之森)?吉卜力美術館$/,'吉卜力美術館',false]
       ];
-      const segments=[place.split(/[｜|]/)[0].trim(),title.split(/[｜|]/).filter(x=>!/(?:跟 |與 |晚餐|入住|出發交通|下山回程)/.test(x)).map(x=>x.trim())].flat();
+      // Location is authoritative. Never reuse a stale activity-title alias after a place edit.
+      const segments=[place.split(/[｜|]/)[0].trim()];
       for (const s of segments) {
         let alias=publicAliases.find(([r])=>r.test(s));
         if (!alias && !/(?:→|待定|附近)/.test(s)) {
