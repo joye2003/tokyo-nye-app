@@ -56,6 +56,12 @@
       font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
       border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.28);
     }
+    .jp-pin-area .jp-pin-dot {
+      border: 2px dashed #FFF8EC; box-shadow: 0 0 0 2px rgba(122,106,83,0.45), 0 2px 6px rgba(0,0,0,0.22);
+    }
+    .jp-pin-selected .jp-pin-dot {
+      transform: scale(1.16); box-shadow: 0 0 0 3px rgba(194,75,56,0.32), 0 2px 8px rgba(0,0,0,0.35);
+    }
     .jp-pin-label {
       margin-top: 2px; font-size: 10px; font-weight: 700; color: #1F1E1C;
       white-space: nowrap; text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 0 4px #fff;
@@ -118,6 +124,15 @@
     .exp-act-edit { background: #FAF8F3; border: 1px solid #DFD8CA; color: #2E4A62; }
     .exp-act-del { background: #FFFFFF; border: 1px solid #EDE8DE; color: #8C8476; }
     .exp-act-del:hover, .exp-act-del:active { color: #C24B38; border-color: #ECCBC2; background: #FDF4F2; }
+    /* v6.11 Itinerary map status styles */
+    .itin-num-missing { background: #FFF7E6; color: #B45309; border: 1.5px dashed #D97706; }
+    .itin-num-area { background: #7A6A53; color: #FFFFFF; border: 1.5px dashed #F6F3EC; }
+    .itin-loc-pill { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.0625rem 0.4375rem; border-radius: 9999px; font-size: 0.625rem; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+    .itin-loc-exact { background: #EEF5F1; color: #2F5B48; border: 1px solid #C5DDD0; }
+    .itin-loc-manual { background: #EEF3F6; color: #2E4A62; border: 1px solid #CFDCE5; }
+    .itin-loc-area { background: #F5F1E8; color: #6E5D46; border: 1px dashed #C8BBA4; }
+    .itin-loc-nonplace { background: #F2EFE8; color: #6B655B; border: 1px solid #E2DCCE; }
+    .itin-loc-missing { background: #FFF7E6; color: #9A5B13; border: 1px solid #F0CFA0; }
   </style>
 </head>
 <body class="m-0 p-0 antialiased">
@@ -170,7 +185,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.10</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.11</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -402,6 +417,32 @@
         <a id="nav-modal-map" href="#" target="_blank" rel="noopener" onclick="closeNavModal()" class="flex items-center justify-center gap-1.5 w-full py-3 rounded-xl bg-[#2E4A62] text-white font-semibold text-xs no-underline">🗺️ 開啟 Google Maps 導航 ↗</a>
         <a id="nav-modal-ref" href="#" target="_blank" rel="noopener" onclick="closeNavModal()" class="flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-white border border-[#DFD8CA] text-[#1F1E1C] font-semibold text-xs no-underline">🌐 開啟官方網站／參考資訊 ↗</a>
         <button id="nav-modal-copy" onclick="copyNavPlaceName()" class="w-full py-2 rounded-xl bg-[#EAE4D7]/70 text-[#4A463F] font-medium text-xs cursor-pointer">📋 複製地點名稱</button>
+      </div>
+    </div>
+
+    <!-- Local Manual Coordinate Override Modal (No Apps Script mutation) -->
+    <div id="manual-coord-modal" onclick="if(event.target===this)closeManualCoordModal()" class="fixed inset-0 z-50 bg-black/45 hidden items-end justify-center">
+      <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">📍 本機手動修正座標</h3>
+            <p id="manual-coord-subtitle" class="text-[11px] text-[#6B655B] mt-0.5 break-words"></p>
+          </div>
+          <button type="button" onclick="closeManualCoordModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-[11px] text-[#5E584F] font-medium">貼上 `lat,lng`、`[座標:lat,lng]` 或 Google Maps 含座標網址</label>
+          <input id="manual-coord-input" type="text" placeholder="例如：35.65622, 139.66975 或 [座標:35.65622,139.66975]" class="w-full h-10 bg-white border border-[#DFD8CA] rounded-xl px-3 text-xs font-mono" />
+          <p id="manual-coord-error" class="hidden text-[11px] text-[#C24B38] font-medium"></p>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="saveManualCoord()" class="flex-1 py-2.5 rounded-xl bg-[#2E4A62] text-white font-semibold text-xs cursor-pointer">儲存本機座標</button>
+          <button id="manual-coord-clear-btn" type="button" onclick="clearManualCoord()" class="hidden px-3 py-2.5 rounded-xl bg-white border border-[#DFD8CA] text-[#C24B38] font-medium text-xs cursor-pointer">清除本機覆寫</button>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#FAF7F0] border border-[#EAE4D7] space-y-1">
+          <p class="text-[11px] text-[#5E584F] leading-relaxed">此修正只存於本機，不會改動試算表或 Apps Script。若要全裝置同步，可在 Google 試算表 D 或 F 欄加入 <span class="font-mono text-[#2E4A62]">[座標:lat,lng]</span>。</p>
+          <button id="manual-coord-copy-tag" type="button" onclick="copyManualCoordTag()" class="hidden text-[11px] text-[#2E4A62] font-semibold underline cursor-pointer">📋 複製 [座標:...] 標記供貼回試算表</button>
+        </div>
       </div>
     </div>
 
@@ -969,121 +1010,630 @@
       }
     };
 
-    // ---- Geocoding & Data Normalization ----
-    const COORDS = [
-      ['Share Surf', 35.3133, 139.4760, '湘南'],
-      ['EASY Surf', 35.3145, 139.4730, '湘南'],
-      ['江之島岩屋', 35.2985, 139.4756, '湘南'],
-      ['江の島岩屋', 35.2985, 139.4756, '湘南'],
-      ['稚兒之淵', 35.2991, 139.4744, '湘南'],
-      ['稚児ヶ淵', 35.2991, 139.4744, '湘南'],
-      ['片瀨江之島', 35.3088, 139.4832, '湘南'],
-      ['江之島', 35.2998, 139.4800, '湘南'],
-      ['江の島', 35.2998, 139.4800, '湘南'],
-      ['湘南', 35.3133, 139.4760, '湘南'],
-      ['御岳山', 35.7828, 139.1496, '郊區'],
-      ['Do-C Gotanda', 35.6260, 139.7248, '五反田'],
-      ['五反田 TOC', 35.6219, 139.7186, '五反田'],
-      ['大阪王將', 35.6266, 139.7243, '五反田'],
-      ['おにやんま', 35.6254, 139.7231, '五反田'],
-      ['はっぴい亭', 35.6269, 139.7204, '五反田'],
-      ['かね将', 35.6262, 139.7219, '五反田'],
-      ['東急 Store 五反田', 35.6259, 139.7236, '五反田'],
-      ['高島屋', 35.6876, 139.7022, '新宿'],
-      ['UNPLAN', 35.6941, 139.7096, '新宿'],
+    // ---- Geocoding & Data Normalization (v6.11) ----
+    // Specific exact POIs only (never generic district/area names)
+    const EXACT_POI_COORDS = [
       ['Alpen TOKYO 新宿三丁目', 35.6904, 139.7048, '新宿'],
-      ['Alpen TOKYO', 35.6921, 139.7016, '新宿'],
-      ['Map Camera', 35.6907, 139.6968, '新宿'],
+      ['BEAMS JAPAN 淺草', 35.7118, 139.7966, '淺草'],
+      ['東急 Store 五反田', 35.6259, 139.7236, '五反田'],
       ['downbeat RUNNING', 35.6915, 139.7019, '新宿'],
-      ['HISEKI', 35.6689, 139.7063, '原宿・澀谷'],
-      ['OSHMAN', 35.6703, 139.7036, '原宿・澀谷'],
-      ['KEEN', 35.6672, 139.7073, '原宿・澀谷'],
-      ['niko and', 35.6683, 139.7059, '原宿・澀谷'],
-      ['mont-bell', 35.6626, 139.7003, '原宿・澀谷'],
       ['BicCamera 澀谷', 35.6596, 139.7034, '原宿・澀谷'],
-      ['NOBOROCK', 35.6579, 139.6965, '原宿・澀谷'],
-      ['代代木', 35.6717, 139.6949, '原宿・澀谷'],
-      ['東京鐵塔', 35.6586, 139.7454, '芝公園'],
-      ['芝公園', 35.6545, 139.7495, '芝公園'],
-      ['大門', 35.6567, 139.7547, '芝公園'],
       ['BAMBOO SHOOTS', 35.6462, 139.6987, '中目黑'],
-      ['中目黑', 35.6443, 139.6991, '中目黑'],
-      ['目黒川', 35.6435, 139.6995, '中目黑'],
-      ['目黑川', 35.6435, 139.6995, '中目黑'],
-      ['一龍', 35.6626, 139.6673, '下北澤'],
-      ['下北澤', 35.6616, 139.6682, '下北澤'],
-      ['馬喰町', 35.6932, 139.7834, '其他'],
-      ['谷根千', 35.7274, 139.7657, '其他'],
-      ['豐洲', 35.6457, 139.7836, '其他'],
-      ['蒲田', 35.5625, 139.7161, '其他'],
-      ['皇居', 35.6812, 139.7671, '其他'],
-      ['二子玉川', 35.6119, 139.6265, '其他'],
-      ['吉祥寺', 35.7031, 139.5798, '吉祥寺'],
-      ['吉卜力美術館', 35.6962, 139.5704, '其他'],
-      ['三鷹', 35.6962, 139.5704, '其他'],
-      ['南町田', 35.5114, 139.4706, '其他'],
+      ['Do-C Gotanda', 35.6260, 139.7248, '五反田'],
       ['首都圏外郭放水路', 35.9977, 139.8117, '埼玉・春日部'],
       ['首都圈外郭放水路', 35.9977, 139.8117, '埼玉・春日部'],
+      ['Alpen TOKYO', 35.6921, 139.7016, '新宿'],
+      ['Map Camera', 35.6907, 139.6968, '新宿'],
+      ['Share Surf', 35.3133, 139.4760, '湘南'],
+      ['EASY Surf', 35.3145, 139.4730, '湘南'],
+      ['五反田 TOC', 35.6219, 139.7186, '五反田'],
+      ['吉卜力美術館', 35.6962, 139.5704, '其他'],
+      ['mont-bell', 35.6626, 139.7003, '原宿・澀谷'],
+      ['NOBOROCK', 35.6579, 139.6965, '原宿・澀谷'],
+      ['niko and', 35.6683, 139.7059, '原宿・澀谷'],
+      ['江之島岩屋', 35.2985, 139.4756, '湘南'],
+      ['江の島岩屋', 35.2985, 139.4756, '湘南'],
+      ['片瀨江之島', 35.3088, 139.4832, '湘南'],
+      ['おにやんま', 35.6254, 139.7231, '五反田'],
+      ['はっぴい亭', 35.6269, 139.7204, '五反田'],
+      ['OSHMAN', 35.6703, 139.7036, '原宿・澀谷'],
+      ['HISEKI', 35.6689, 139.7063, '原宿・澀谷'],
+      ['UNPLAN', 35.6941, 139.7096, '新宿'],
+      ['代代木公園', 35.6717, 139.6949, '原宿・澀谷'],
+      ['稚兒之淵', 35.2991, 139.4744, '湘南'],
+      ['稚児ヶ淵', 35.2991, 139.4744, '湘南'],
+      ['大阪王將', 35.6266, 139.7243, '五反田'],
+      ['東京鐵塔', 35.6586, 139.7454, '芝公園'],
       ['地下神殿', 35.9977, 139.8117, '埼玉・春日部'],
-      ['BEAMS JAPAN 淺草', 35.7118, 139.7966, '淺草'],
+      ['世新大學', 24.9888, 121.5436, '台北文山'],
+      ['羽田機場', 35.5494, 139.7798, '羽田機場'],
+      ['成田機場', 35.7720, 140.3929, '成田機場'],
+      ['桃園機場', 25.0797, 121.2342, '台灣'],
+      ['高島屋', 35.6876, 139.7022, '新宿'],
+      ['かね将', 35.6262, 139.7219, '五反田'],
+      ['御岳山', 35.7828, 139.1496, '郊區'],
+      ['芝公園', 35.6545, 139.7495, '芝公園'],
+      ['江之島', 35.2998, 139.4800, '湘南'],
+      ['江の島', 35.2998, 139.4800, '湘南'],
+      ['目黒川', 35.6435, 139.6995, '中目黑'],
+      ['目黑川', 35.6435, 139.6995, '中目黑'],
+      ['KEEN', 35.6672, 139.7073, '原宿・澀谷'],
+      ['皇居', 35.6812, 139.7671, '其他'],
+      ['一龍', 35.6626, 139.6673, '下北澤']
+    ];
+
+    // Generic district/area coordinates — ONLY used for area-level strolls (precision='area'),
+    // NEVER substituted for a specific named POI.
+    const AREA_COORDS = [
+      ['二子玉川', 35.6119, 139.6265, '其他'],
+      ['桃園蘆竹', 25.0450, 121.2920, '台灣'],
+      ['下北澤', 35.6616, 139.6682, '下北澤'],
+      ['下北沢', 35.6616, 139.6682, '下北澤'],
+      ['中目黑', 35.6443, 139.6991, '中目黑'],
+      ['中目黒', 35.6443, 139.6991, '中目黑'],
+      ['吉祥寺', 35.7031, 139.5798, '吉祥寺'],
+      ['五反田', 35.6264, 139.7234, '五反田'],
+      ['代代木', 35.6717, 139.6949, '原宿・澀谷'],
+      ['馬喰町', 35.6932, 139.7834, '其他'],
+      ['谷根千', 35.7274, 139.7657, '其他'],
+      ['南町田', 35.5114, 139.4706, '其他'],
+      ['湘南', 35.3133, 139.4760, '湘南'],
       ['淺草', 35.7118, 139.7966, '淺草'],
+      ['浅草', 35.7118, 139.7966, '淺草'],
       ['新宿', 35.6909, 139.7003, '新宿'],
       ['原宿', 35.6702, 139.7027, '原宿・澀谷'],
       ['澀谷', 35.6580, 139.7016, '原宿・澀谷'],
-      ['五反田', 35.6264, 139.7234, '五反田'],
+      ['渋谷', 35.6580, 139.7016, '原宿・澀谷'],
+      ['大門', 35.6567, 139.7547, '芝公園'],
+      ['豐洲', 35.6457, 139.7836, '其他'],
+      ['蒲田', 35.5625, 139.7161, '其他'],
+      ['三鷹', 35.6962, 139.5704, '其他'],
       ['羽田', 35.5494, 139.7798, '羽田機場'],
       ['成田', 35.7720, 140.3929, '成田機場'],
-      ['桃園蘆竹', 25.0450, 121.2920, '台灣'],
-      ['世新大學', 24.9888, 121.5436, '台北文山'],
       ['世新', 24.9888, 121.5436, '台北文山']
     ];
 
-    const GEO_CACHE_KEY = 'tokyo_nye_geo_cache_v1';
+    const GEO_CACHE_KEY = 'tokyo_nye_geo_cache_v2';
+    const GEO_OK_TTL_MS = 30 * 24 * 3600 * 1000;
+    const GEO_FAIL_COOLDOWN_MS = 6 * 3600 * 1000;
+    const GEO_MIN_INTERVAL_MS = 1100;
+    const PHOTON_API_BASE = 'https://photon.komoot.io/api/';
     let geoCache = {};
     try { geoCache = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}') || {}; } catch (e) {}
-    const geoTried = new Set();
+    function saveGeoCache() {
+      try { localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache)); } catch (e) {}
+    }
 
-    function findLoc(primary, fallback = '') {
-      const urlMatch = String(fallback).match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-      if (urlMatch) return { lat: parseFloat(urlMatch[1]), lng: parseFloat(urlMatch[2]), area: '其他' };
-      for (const [k, lat, lng, area] of COORDS) if (primary.includes(k)) return { lat, lng, area };
-      for (const [k, lat, lng, area] of COORDS) if (fallback.includes(k)) return { lat, lng, area };
-      const qk = cleanQuery(primary);
-      if (qk && geoCache[qk]) return geoCache[qk];
-      return { lat: null, lng: null, area: '其他' };
+    let localPrefs = { pockets: {}, customDocs: [], localChecks: {}, starredShop: [], manualCoords: {} };
+    try {
+      const sp = JSON.parse(localStorage.getItem(LOCAL_PREF_KEY) || 'null');
+      if (sp) {
+        localPrefs = {
+          pockets: sp.pockets || {},
+          customDocs: sp.customDocs || [],
+          localChecks: sp.localChecks || {},
+          starredShop: sp.starredShop || [],
+          manualCoords: (sp.manualCoords && typeof sp.manualCoords === 'object') ? sp.manualCoords : {}
+        };
+      }
+    } catch (e) {}
+    function saveLocalPrefs() {
+      try { localStorage.setItem(LOCAL_PREF_KEY, JSON.stringify(localPrefs)); } catch (e) {}
     }
-    let _geoTimer = null;
-    function scheduleAutoGeocode(items) {
-      if (_geoTimer) return;
-      const missing = (items || []).filter(x => !x.lat && !isTbd(x.name) && !geoTried.has(cleanQuery(x.name))).slice(0, 5);
-      if (!missing.length) return;
-      _geoTimer = setTimeout(async () => {
-        _geoTimer = null;
-        let updated = false;
-        for (const item of missing) {
-          const q = cleanQuery(item.name);
-          if (!q || geoTried.has(q)) continue;
-          geoTried.add(q);
-          try {
-            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&q=${encodeURIComponent(q)}`);
-            const arr = await res.json();
-            if (Array.isArray(arr) && arr[0] && arr[0].lat && arr[0].lon) {
-              geoCache[q] = { lat: parseFloat(arr[0].lat), lng: parseFloat(arr[0].lon), area: '日本' };
-              updated = true;
-            }
-          } catch (e) {}
-          await new Promise(r => setTimeout(r, 1100));
-        }
-        if (updated) {
-          try { localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache)); } catch (e) {}
-          if (typeof LAST_RAW_DATA !== 'undefined' && LAST_RAW_DATA) { TRIP = normalizeData(LAST_RAW_DATA); render(); }
-        }
-      }, 800);
+
+    const COORD_TAG_RE = /\[(?:座標|坐标|coord)\s*[:：]\s*([^\]]+)\]/gi;
+    const COORD_TAG_PARSE_RE = /\[(?:座標|坐标|coord)\s*[:：]\s*([+-]?\d+(?:\.\d+)?)\s*[,，\s]\s*([+-]?\d+(?:\.\d+)?)\s*\]/i;
+
+    function isValidCoordPair(lat, lng) {
+      return Number.isFinite(lat) && Number.isFinite(lng) &&
+        lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 &&
+        !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001);
     }
-    function isMapUrl(u) { return Boolean(u && /(google\.com\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)/.test(u)); }
+    function isJapanCoord(lat, lng) {
+      return isValidCoordPair(lat, lng) && lat >= 24.0 && lat <= 46.0 && lng >= 122.0 && lng <= 146.0;
+    }
+    function isTripRegionCoord(lat, lng) {
+      if (!isValidCoordPair(lat, lng)) return false;
+      const inJapan = lat >= 24.0 && lat <= 46.0 && lng >= 122.0 && lng <= 146.0;
+      const inTaiwan = lat >= 21.5 && lat <= 25.5 && lng >= 119.5 && lng <= 122.5;
+      return inJapan || inTaiwan;
+    }
+    function stripCoordTags(str) {
+      return String(str || '')
+        .replace(COORD_TAG_RE, '')
+        .replace(/\s*[｜|]\s*(?=[｜|]|$)/g, '')
+        .replace(/^\s*[｜|]\s*|\s*[｜|]\s*$/g, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+    }
+    function parseCoordTagFromTexts(...texts) {
+      for (const rawText of texts) {
+        const s = String(rawText || '');
+        if (!s) continue;
+        const anyTag = s.match(/\[(?:座標|坐标|coord)\s*[:：]\s*([^\]]+)\]/i);
+        if (!anyTag) continue;
+        const m = s.match(COORD_TAG_PARSE_RE);
+        if (!m) return { found: true, valid: false, raw: anyTag[0], reason: `座標格式無效（${anyTag[0]}）` };
+        const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+        if (!isValidCoordPair(lat, lng)) return { found: true, valid: false, raw: anyTag[0], reason: `座標數值超出經緯度範圍（${anyTag[0]}）` };
+        if (!isTripRegionCoord(lat, lng)) return { found: true, valid: false, raw: anyTag[0], reason: `座標超出日本／台灣行程範圍（${anyTag[0]}）` };
+        return { found: true, valid: true, lat, lng, raw: anyTag[0] };
+      }
+      return { found: false, valid: false };
+    }
+    function parseCoordFromMapUrl(...texts) {
+      for (const rawText of texts) {
+        const s = String(rawText || '');
+        if (!s) continue;
+        const patterns = [
+          /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
+          /[?&](?:q|query|ll|destination|daddr)=(-?\d+\.\d+)(?:%2C|,)\s*(-?\d+\.\d+)/i,
+          /@(-?\d+\.\d+),(-?\d+\.\d+)/,
+          /#map=\d+\/(-?\d+\.\d+)\/(-?\d+\.\d+)/
+        ];
+        for (const re of patterns) {
+          const m = s.match(re);
+          if (!m) continue;
+          const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+          if (isTripRegionCoord(lat, lng)) return { valid: true, lat, lng };
+        }
+      }
+      return { valid: false };
+    }
+    function parseManualCoordInput(input) {
+      const s = String(input || '').trim();
+      if (!s) return { valid: false, reason: '請輸入座標或含座標的地圖網址' };
+      const tagRes = parseCoordTagFromTexts(s);
+      if (tagRes.found) return tagRes.valid ? { valid: true, lat: tagRes.lat, lng: tagRes.lng } : { valid: false, reason: tagRes.reason };
+      const urlRes = parseCoordFromMapUrl(s);
+      if (urlRes.valid) return { valid: true, lat: urlRes.lat, lng: urlRes.lng };
+      const pair = s.match(/^\s*([+-]?\d+(?:\.\d+)?)\s*[,，\s]\s*([+-]?\d+(?:\.\d+)?)\s*$/);
+      if (!pair) return { valid: false, reason: '格式不符，請輸入例如 35.65622, 139.66975 或 [座標:35.65622,139.66975]' };
+      const lat = parseFloat(pair[1]), lng = parseFloat(pair[2]);
+      if (!isValidCoordPair(lat, lng)) return { valid: false, reason: '經緯度超出合法範圍（緯度 -90~90、經度 -180~180）' };
+      if (!isTripRegionCoord(lat, lng)) return { valid: false, reason: '座標超出日本／台灣行程範圍，請確認是否填反經緯度' };
+      return { valid: true, lat, lng };
+    }
+    function inferAreaFromCoords(lat, lng) {
+      if (!isValidCoordPair(lat, lng)) return '其他';
+      if (lat < 26 && lng < 123) return '台灣';
+      let bestArea = '東京', bestDist = Infinity;
+      for (const [, aLat, aLng, area] of AREA_COORDS) {
+        if (area === '台灣' || area === '台北文山') continue;
+        const d = Math.hypot(lat - aLat, lng - aLng);
+        if (d < bestDist) { bestDist = d; bestArea = area; }
+      }
+      return bestDist <= 0.08 ? bestArea : '日本';
+    }
+    function inferAreaLabelFromText(text) {
+      const s = stripCoordTags(text);
+      for (const [k, , , area] of EXACT_POI_COORDS) if (s.includes(k)) return area;
+      for (const [k, , , area] of AREA_COORDS) if (s.includes(k)) return area;
+      return '其他';
+    }
+    function isFlightRow(x) {
+      const title = String(x?.title || ''), place = String(x?.place || '');
+      return title.includes('TR866') || title.includes('BR189') ||
+        (place.includes('TPE') && place.includes('NRT')) ||
+        (place.includes('HND') && place.includes('TSA'));
+    }
+    function isMapUrl(u) { return Boolean(u && /(google\.com\/maps|maps\.app\.goo\.gl|goo\.gl\/maps|openstreetmap\.org)/.test(u)); }
     function isTbd(t) { return !t || /(待定|待確認|未確認|安排行程|敲定後|日期比較|交通｜|沖洗＋掃描|跟 Ai 見面)/.test(t); }
-    function cleanQuery(t) { return String(t || '').split(/[｜・]/)[0].trim(); }
+    function cleanQuery(t) { return stripCoordTags(t).split(/[｜・]/)[0].trim(); }
+
+    function classifyNonPlace(title, place, status = '') {
+      const t = stripCoordTags(title);
+      const p = stripCoordTags(place);
+      const st = String(status || '').trim();
+      if (isFlightRow({ title: t, place: p })) return null;
+      const privateRe = /(借住|朋友家|住朋友|回家|返家|私人住處|私宅|親戚家)/;
+      if (privateRe.test(t) || privateRe.test(p)) return { reason: '非公開地點', icon: '🔒' };
+      const tbdRe = /(集合地點待定|地點待定|待定|待確認|未確認|未定|\bTBD\b|決定中|再決定|看情況)/i;
+      if (tbdRe.test(p) || (!p && tbdRe.test(t)) || (!p && tbdRe.test(st))) return { reason: '地點未定', icon: '❓' };
+      const pureRestRe = /^(?:睡|睡覺|補眠|就寢|午睡|休息|起床|整理行李|打包行李|自由活動|自由時間|彈性時間|發呆|移動|搭車|搭電車)$/;
+      const noMapPlaceRe = /^(?:無|不需地圖|免地圖|房間內|飯店內|住宿內|車上|機上|—|-|N\/A)$/i;
+      if (noMapPlaceRe.test(p) || (!p && pureRestRe.test(t))) return { reason: '不需地圖', icon: '⏸' };
+      if (/^(?:睡|睡覺|補眠|就寢)$/.test(t) && (!p || /^(?:住宿|飯店|旅館|青旅)$/.test(p))) return { reason: '不需地圖', icon: '⏸' };
+      return null;
+    }
+
+    function extractDestinationText(rawPlace, rawTitle = '') {
+      const p = stripCoordTags(rawPlace);
+      const t = stripCoordTags(rawTitle);
+      if (p) {
+        // Route arrow: keep destination side only (never route origin)
+        const arrowParts = p.split(/\s*(?:→|->|➡|⇒)\s*/).map(s => s.trim()).filter(Boolean);
+        let target = arrowParts.length > 1 ? arrowParts[arrowParts.length - 1] : p;
+        // Strip leading "從XXX出發／搭車／到" origin clause
+        target = target.replace(/^(?:從|由)[^，,。、\s]+?(?:出發|搭車|搭乘|轉乘|前往|到|抵達)\s*/g, '').trim();
+        if (target) return target;
+      }
+      return t;
+    }
+
+    function isGenericAreaOnlyText(text) {
+      let rem = stripCoordTags(text)
+        .replace(/[（(][^）)]*[）)]/g, ' ')
+        .replace(/[｜|・／\/、,，\s\-–—]+/g, ' ')
+        .trim();
+      if (!rem) return false;
+      let matchedArea = null;
+      for (const [k, lat, lng, area] of AREA_COORDS) {
+        if (rem.includes(k)) {
+          if (!matchedArea) matchedArea = { k, lat, lng, area };
+          rem = rem.split(k).join(' ');
+        }
+      }
+      if (!matchedArea) return null;
+      const genericStrollRe = /(?:周邊|周圍|附近|一帶|地區|市區|區|車站|駅|站|逛街|散步|晃晃|探索|古著|吃飯|午餐|晚餐|早餐|宵夜|美食|購物|自由|移動|出發|集合|市集|街區|走路|步行|隨興|行程|半日|一日|夜逛|小逛|看看)/g;
+      rem = rem.replace(genericStrollRe, '').replace(/\s+/g, '').trim();
+      return rem.length === 0 ? matchedArea : null;
+    }
+
+    function buildGeocodeQuery(rawTitle, rawPlace = '', isExplore = false) {
+      const base = isExplore
+        ? cleanQuery(rawTitle)
+        : extractDestinationText(rawPlace, rawTitle);
+      if (!base) return null;
+      // Strip parenthetical remarks, dates, times, and leading verbs; NEVER include notes or personal context
+      let q = stripCoordTags(base)
+        .replace(/[（(][^）)]*[）)]/g, ' ')
+        .replace(/[\[【][^\]】]*[\]】]/g, ' ')
+        .replace(/\b\d{4}[\/-]\d{1,2}[\/-]\d{1,2}\b/g, ' ')
+        .replace(/\b\d{1,2}\/\d{1,2}\b/g, ' ')
+        .replace(/\b\d{1,2}:\d{2}\b/g, ' ')
+        .split(/[｜|／\/、;；]/)[0]
+        .replace(/^(?:前往|去|逛|吃|參拜|參觀|集合於?|抵達|搭乘|搭)\s*/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!q || q.length < 2 || q.length > 42) return null;
+      if (isTbd(q) || classifyNonPlace(q, q)) return null;
+      // Privacy & safety whitelist filter: block private addresses, person meetings, URLs, sentences
+      if (/https?:\/\/|@|〒|\d+\s*-\s*\d+\s*-\s*\d+|(?:樓|室|號房|巷|弄)|\b(?:apt|room|floor)\b/i.test(q)) return null;
+      if (/(?:跟\s*\S+\s*(?:見面|吃飯|碰面|聚餐)|找\s*\S+|約\s*\S+|朋友|室友|同學|先生|小姐|回家|借住)/.test(q)) return null;
+      if (/[。！？!?]/.test(q)) return null;
+      // Reject pure generic area or generic noun with no venue name
+      if (isGenericAreaOnlyText(q)) return null;
+      if (/^(?:飯店|旅館|車站|機場|餐廳|拉麵|咖啡|咖啡廳|居酒屋|便利商店|超商|公園|神社|寺廟|百貨|商場|商店|市區|東京|日本)$/.test(q)) return null;
+      return q;
+    }
+
+    function makeManualCoordKey(item) {
+      const date = String(item?.date || '').trim();
+      const row = item?.row !== undefined && item?.row !== null ? String(item.row) : '';
+      const title = stripCoordTags(item?.title || item?.name || '').slice(0, 28);
+      return `itin:${date}|r${row}|${title}`;
+    }
+
+    function resolveItemLocation(item, opts = {}) {
+      const isExplore = Boolean(opts.isExplore);
+      const rawTitle = String(isExplore ? (item.name || '') : (item.title || ''));
+      const rawPlace = String(isExplore ? '' : (item.place || ''));
+      const rawNote = String(item.note || '');
+      const rawLink = String(item.link || '');
+      const manualKey = isExplore ? null : makeManualCoordKey(item);
+      const displayPlace = stripCoordTags(rawPlace);
+      const displayNote = stripCoordTags(rawNote);
+      const displayTitle = stripCoordTags(rawTitle);
+
+      // 1. Local manual coordinate override (user-entered, no Apps Script mutation)
+      if (manualKey && localPrefs.manualCoords && localPrefs.manualCoords[manualKey]) {
+        const mc = localPrefs.manualCoords[manualKey];
+        if (isTripRegionCoord(Number(mc.lat), Number(mc.lng))) {
+          const lat = Number(mc.lat), lng = Number(mc.lng);
+          return {
+            lat, lng, area: inferAreaFromCoords(lat, lng),
+            precision: 'exact', source: 'manual', nonPlaceReason: null,
+            geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+            coordWarning: null, invalidCoordRaw: null, manualKey,
+            displayTitle, displayPlace, displayNote
+          };
+        }
+      }
+
+      // 2. Explicit [座標:lat,lng] marker in Sheet D (place) or F (note) or title
+      const tagRes = parseCoordTagFromTexts(rawPlace, rawNote, rawTitle);
+      if (tagRes.found) {
+        if (tagRes.valid) {
+          return {
+            lat: tagRes.lat, lng: tagRes.lng, area: inferAreaFromCoords(tagRes.lat, tagRes.lng),
+            precision: 'exact', source: 'sheet_marker', nonPlaceReason: null,
+            geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+            coordWarning: null, invalidCoordRaw: null, manualKey,
+            displayTitle, displayPlace, displayNote
+          };
+        }
+        // Explicit tag present but invalid/out of range: warn explicitly, do NOT silently guess
+        return {
+          lat: null, lng: null, area: inferAreaLabelFromText(`${displayTitle} ${displayPlace}`),
+          precision: 'none', source: 'missing', nonPlaceReason: null,
+          geocodeQuery: null, geocodeFailed: true, geocodeFailReason: tagRes.reason,
+          coordWarning: tagRes.reason, invalidCoordRaw: tagRes.raw, manualKey,
+          displayTitle, displayPlace, displayNote
+        };
+      }
+
+      // 3. Explicit raw lat/lng fields supplied directly on record
+      if (item.rawLat !== undefined && item.rawLng !== undefined) {
+        const rl = Number(item.rawLat), rg = Number(item.rawLng);
+        if (isTripRegionCoord(rl, rg)) {
+          return {
+            lat: rl, lng: rg, area: inferAreaFromCoords(rl, rg),
+            precision: 'exact', source: 'raw_coord', nonPlaceReason: null,
+            geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+            coordWarning: null, invalidCoordRaw: null, manualKey,
+            displayTitle, displayPlace, displayNote
+          };
+        }
+      } else if (item.lat !== undefined && item.lat !== null && item.lng !== undefined && item.lng !== null && item.lat !== '' && item.lng !== '') {
+        const rl = Number(item.lat), rg = Number(item.lng);
+        if (isTripRegionCoord(rl, rg)) {
+          return {
+            lat: rl, lng: rg, area: inferAreaFromCoords(rl, rg),
+            precision: 'exact', source: 'raw_coord', nonPlaceReason: null,
+            geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+            coordWarning: null, invalidCoordRaw: null, manualKey,
+            displayTitle, displayPlace, displayNote
+          };
+        }
+      }
+
+      // 4. Explicit coordinate URL in link / place / note (never keyword-matching note!)
+      const urlCoord = parseCoordFromMapUrl(rawLink, rawPlace, rawNote);
+      if (urlCoord.valid) {
+        return {
+          lat: urlCoord.lat, lng: urlCoord.lng, area: inferAreaFromCoords(urlCoord.lat, urlCoord.lng),
+          precision: 'exact', source: 'map_url', nonPlaceReason: null,
+          geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+          coordWarning: null, invalidCoordRaw: null, manualKey,
+          displayTitle, displayPlace, displayNote
+        };
+      }
+
+      // 5. Non-place / TBD / Private classification (before any dictionary or geocoding)
+      if (!isExplore) {
+        const np = classifyNonPlace(displayTitle, displayPlace, item.status);
+        if (np) {
+          return {
+            lat: null, lng: null, area: '其他',
+            precision: 'none', source: 'non_place', nonPlaceReason: np.reason, nonPlaceIcon: np.icon,
+            geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+            coordWarning: null, invalidCoordRaw: null, manualKey,
+            displayTitle, displayPlace, displayNote
+          };
+        }
+      }
+
+      // 6. Specific exact POI dictionary — ONLY match destination target (NEVER note / route origin!)
+      const destTarget = isExplore ? displayTitle : extractDestinationText(displayPlace, displayTitle);
+      const primaryTargets = isExplore
+        ? [displayTitle]
+        : [destTarget, displayTitle].filter(Boolean);
+      for (const target of primaryTargets) {
+        for (const [k, lat, lng, area] of EXACT_POI_COORDS) {
+          if (target.includes(k)) {
+            return {
+              lat, lng, area,
+              precision: 'exact', source: 'static_poi', nonPlaceReason: null,
+              geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+              coordWarning: null, invalidCoordRaw: null, manualKey,
+              displayTitle, displayPlace, displayNote
+            };
+          }
+        }
+      }
+
+      // 7. Generic Area match — ONLY when text is genuinely an area-only stroll (NEVER substitute for specific POI)
+      const areaCheckText = isExplore ? cleanQuery(displayTitle) : (destTarget || displayTitle);
+      const areaOnly = isGenericAreaOnlyText(areaCheckText);
+      if (areaOnly) {
+        return {
+          lat: areaOnly.lat, lng: areaOnly.lng, area: areaOnly.area,
+          precision: 'area', source: 'static_area', nonPlaceReason: null,
+          geocodeQuery: null, geocodeFailed: false, geocodeFailReason: null,
+          coordWarning: null, invalidCoordRaw: null, manualKey,
+          displayTitle, displayPlace, displayNote
+        };
+      }
+
+      // 8. Versioned Photon geocode cache lookup (consistent query key)
+      const geocodeQuery = buildGeocodeQuery(displayTitle, displayPlace, isExplore);
+      const now = Date.now();
+      let geocodeFailed = false;
+      let geocodeFailReason = null;
+      if (geocodeQuery && geoCache[geocodeQuery]) {
+        const entry = geoCache[geocodeQuery];
+        if (entry.status === 'ok' && isTripRegionCoord(entry.lat, entry.lng) && (now - (entry.ts || 0) < GEO_OK_TTL_MS)) {
+          return {
+            lat: entry.lat, lng: entry.lng, area: entry.area || inferAreaFromCoords(entry.lat, entry.lng),
+            precision: 'exact', source: 'geocode', nonPlaceReason: null,
+            geocodeQuery, geocodeFailed: false, geocodeFailReason: null,
+            coordWarning: null, invalidCoordRaw: null, manualKey,
+            displayTitle, displayPlace, displayNote
+          };
+        }
+        if (entry.status === 'fail' && (now - (entry.ts || 0) < GEO_FAIL_COOLDOWN_MS)) {
+          geocodeFailed = true;
+          geocodeFailReason = entry.reason || '自動定位未通過驗證';
+        }
+      }
+
+      // 9. Unresolved real venue: explicit warning, preserve area label ONLY for explore filtering (no fake coords!)
+      const areaLabel = inferAreaLabelFromText(`${displayTitle} ${displayPlace}`);
+      const isOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const coordWarning = geocodeFailed
+        ? geocodeFailReason
+        : (!geocodeQuery
+          ? '地點描述不足，無法自動定位'
+          : (isOffline ? '離線狀態，尚未取得驗證座標' : '尚未驗證座標（等待自動定位或手動輸入）'));
+
+      return {
+        lat: null, lng: null, area: areaLabel,
+        precision: 'none', source: 'missing', nonPlaceReason: null,
+        geocodeQuery, geocodeFailed, geocodeFailReason,
+        coordWarning, invalidCoordRaw: null, manualKey,
+        displayTitle, displayPlace, displayNote
+      };
+    }
+
+    // Strict Photon response validator (JP country + bounds + non-generic admin + name match)
+    const GENERIC_GEO_TOKENS = new Set([
+      'tokyo', 'japan', 'jp', 'shinjuku', 'shibuya', 'harajuku', 'gotanda', 'shimokitazawa', 'asakusa', 'kichijoji', 'station', 'sta', 'shop', 'store',
+      '東京', '東京都', '日本', '新宿', '新宿區', '澀谷', '澀谷區', '原宿', '五反田', '下北澤', '淺草', '吉祥寺', '中目黑', '車站', '駅', '店', '本店'
+    ]);
+    function normalizeGeoName(s) {
+      return normMatchText(s).replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    }
+    function validatePhotonFeature(feat, query) {
+      if (!feat || !feat.geometry || !Array.isArray(feat.geometry.coordinates)) return null;
+      const lon = Number(feat.geometry.coordinates[0]);
+      const lat = Number(feat.geometry.coordinates[1]);
+      if (!isJapanCoord(lat, lngSafe(lon))) return null;
+      const props = feat.properties || {};
+      const cc = String(props.countrycode || '').toUpperCase();
+      const country = String(props.country || '');
+      if (cc !== 'JP' && !/japan|日本/i.test(country)) return null;
+      const osmType = String(props.type || '').toLowerCase();
+      const osmVal = String(props.osm_value || '').toLowerCase();
+      const broadTypes = new Set(['country', 'state', 'region', 'county', 'city', 'borough', 'district', 'suburb', 'quarter', 'neighbourhood', 'administrative']);
+      if (broadTypes.has(osmType) || broadTypes.has(osmVal)) return null;
+
+      const candNames = [props.name, props.alt_name, props.street].filter(Boolean).map(normalizeGeoName).filter(Boolean);
+      const qNorm = normalizeGeoName(query);
+      if (!qNorm || !candNames.length) return null;
+      const qCompact = qNorm.replace(/\s+/g, '');
+      const qTokens = qNorm.split(' ').filter(t => t.length >= 2 && !GENERIC_GEO_TOKENS.has(t));
+
+      for (const cn of candNames) {
+        const cCompact = cn.replace(/\s+/g, '');
+        if (!cCompact) continue;
+        // Exact or strong containment match (at least 2 CJK or 4 Latin chars, and not purely generic)
+        if (cCompact === qCompact) return { lat, lng: lon, matchedName: props.name || query };
+        if (cCompact.length >= 2 && qCompact.length >= 2 && !GENERIC_GEO_TOKENS.has(cCompact) && !GENERIC_GEO_TOKENS.has(qCompact)) {
+          if (cCompact.includes(qCompact) && qCompact.length >= Math.min(3, cCompact.length)) {
+            return { lat, lng: lon, matchedName: props.name || query };
+          }
+          if (qCompact.includes(cCompact) && cCompact.length >= Math.max(3, Math.floor(qCompact.length * 0.6))) {
+            return { lat, lng: lon, matchedName: props.name || query };
+          }
+        }
+        if (qTokens.length > 0) {
+          const hits = qTokens.filter(tk => cn.includes(tk) || cCompact.includes(tk));
+          if (hits.length >= Math.ceil(qTokens.length * 0.6)) {
+            return { lat, lng: lon, matchedName: props.name || query };
+          }
+        }
+      }
+      return null;
+    }
+    function lngSafe(v) { return Number(v); }
+
+    let _geoRunning = false;
+    let _geoLastReqAt = 0;
+    let _geoPendingQueries = new Set();
+    let _geoTimer = null;
+
+    function scheduleAutoGeocode(items) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      let added = 0;
+      for (const item of (items || [])) {
+        if (!item || (item.lat && item.lng)) continue;
+        const loc = item.locInfo;
+        if (loc && (loc.source === 'non_place' || loc.invalidCoordRaw)) continue;
+        const q = (loc && loc.geocodeQuery) || buildGeocodeQuery(item.title || item.name, item.place || '', !item.title);
+        if (!q) continue;
+        const cached = geoCache[q];
+        if (cached) {
+          if (cached.status === 'ok' && (now - (cached.ts || 0) < GEO_OK_TTL_MS)) continue;
+          if (cached.status === 'fail' && (now - (cached.ts || 0) < GEO_FAIL_COOLDOWN_MS)) continue;
+        }
+        if (!_geoPendingQueries.has(q)) {
+          _geoPendingQueries.add(q);
+          added++;
+        }
+      }
+      if (!_geoPendingQueries.size || _geoRunning || _geoTimer) return;
+      _geoTimer = setTimeout(() => { _geoTimer = null; processAutoGeocodeQueue(); }, 250);
+    }
+
+    async function processAutoGeocodeQueue() {
+      if (_geoRunning) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        _geoPendingQueries.clear();
+        return;
+      }
+      _geoRunning = true;
+      let changed = false;
+      const batch = [..._geoPendingQueries].slice(0, 6);
+      batch.forEach(q => _geoPendingQueries.delete(q));
+
+      try {
+        for (const q of batch) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
+          const now = Date.now();
+          const cached = geoCache[q];
+          if (cached && ((cached.status === 'ok' && now - (cached.ts || 0) < GEO_OK_TTL_MS) || (cached.status === 'fail' && now - (cached.ts || 0) < GEO_FAIL_COOLDOWN_MS))) {
+            continue;
+          }
+          const waitMs = Math.max(0, GEO_MIN_INTERVAL_MS - (Date.now() - _geoLastReqAt));
+          if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
+          _geoLastReqAt = Date.now();
+
+          try {
+            const url = `${PHOTON_API_BASE}?q=${encodeURIComponent(q)}&limit=5&lat=35.6762&lon=139.6503`;
+            const res = await fetch(url, { method: 'GET' });
+            if (!res.ok) {
+              geoCache[q] = { status: 'fail', reason: `定位服務回應異常（HTTP ${res.status}）`, ts: Date.now() };
+              changed = true;
+              continue;
+            }
+            const json = await res.json();
+            const features = Array.isArray(json?.features) ? json.features : [];
+            let verified = null;
+            for (const f of features) {
+              verified = validatePhotonFeature(f, q);
+              if (verified) break;
+            }
+            if (verified) {
+              geoCache[q] = {
+                status: 'ok',
+                lat: verified.lat,
+                lng: verified.lng,
+                area: inferAreaFromCoords(verified.lat, verified.lng),
+                matchedName: verified.matchedName,
+                country: 'JP',
+                ts: Date.now()
+              };
+            } else {
+              geoCache[q] = { status: 'fail', reason: '自動定位無法驗證相符的日本精準地點', ts: Date.now() };
+            }
+            changed = true;
+          } catch (e) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
+            geoCache[q] = { status: 'fail', reason: '自動定位連線失敗，稍後再試或手動輸入座標', ts: Date.now() };
+            changed = true;
+          }
+        }
+      } finally {
+        _geoRunning = false;
+        if (changed) {
+          saveGeoCache();
+          if (typeof LAST_RAW_DATA !== 'undefined' && LAST_RAW_DATA) {
+            TRIP = normalizeData(LAST_RAW_DATA);
+            if (typeof render === 'function') render();
+          }
+        }
+        if (_geoPendingQueries.size > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          _geoTimer = setTimeout(() => { _geoTimer = null; processAutoGeocodeQueue(); }, GEO_MIN_INTERVAL_MS);
+        }
+      }
+    }
+
     function buildGoogleMapsUrl(name, loc = null) {
+      if (loc && loc.lat && loc.lng && loc.precision === 'exact') {
+        return `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`;
+      }
       const q = cleanQuery(name);
       if (!q || isTbd(name)) return null;
       return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
@@ -1136,7 +1686,7 @@
       const seen = new Set();
       for (const it of (itinerary || [])) {
         if (!it.title || !it.date) continue;
-        const hay = normMatchText(`${it.title} ${it.place || ''}`);
+        const hay = normMatchText(`${it.title} ${it.displayPlace || it.place || ''}`);
         if (keys.some(k => hay.includes(k))) {
           const md = String(it.date).split(' ')[0];
           if (!seen.has(md)) {
@@ -1152,13 +1702,31 @@
     function normalizeData(raw) {
       LAST_RAW_DATA = raw;
       const itinerary = (raw.itinerary || []).map(x => {
-        const loc = findLoc(`${x.title} ${x.place}`, `${x.note} ${x.link || ''}`);
-        const destQuery = x.place && x.place.includes('→')
-          ? (cleanQuery(x.title).includes('江之島') ? cleanQuery(x.title) : cleanQuery(x.place.split('→').pop()))
-          : cleanQuery(x.place);
-        const mapUrl = isMapUrl(x.link) ? x.link : (!isTbd(x.place) && destQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destQuery)}` : null);
+        const loc = resolveItemLocation(x, { isExplore: false });
+        const destQuery = extractDestinationText(loc.displayPlace, loc.displayTitle);
+        let mapUrl = null;
+        if (isMapUrl(x.link)) {
+          mapUrl = x.link;
+        } else if (loc.source !== 'non_place') {
+          if (loc.lat && loc.lng && loc.precision === 'exact') {
+            mapUrl = `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`;
+          } else if (!isTbd(loc.displayPlace) && destQuery) {
+            mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destQuery)}`;
+          }
+        }
         const refUrl = (x.link && !isMapUrl(x.link)) ? x.link : null;
-        return { ...x, lat: loc.lat, lng: loc.lng, area: loc.area, mapUrl, refUrl };
+        return {
+          ...x,
+          displayTitle: loc.displayTitle,
+          displayPlace: loc.displayPlace,
+          displayNote: loc.displayNote,
+          lat: loc.lat,
+          lng: loc.lng,
+          area: loc.area,
+          locInfo: loc,
+          mapUrl,
+          refUrl
+        };
       });
 
       const explore = [];
@@ -1172,19 +1740,19 @@
           else if (name.includes('湘南衝浪')) curCat = 'surf';
           continue;
         }
-        const loc = findLoc(name, `${s.note} ${s.link || ''}`);
+        const loc = resolveItemLocation(s, { isExplore: true });
         const rawLink = s.link || null;
-        const mapUrl = isMapUrl(rawLink) ? rawLink : buildGoogleMapsUrl(name, loc);
+        const mapUrl = isMapUrl(rawLink) ? rawLink : buildGoogleMapsUrl(loc.displayTitle || name, loc);
         const refUrl = (rawLink && !isMapUrl(rawLink)) ? rawLink : null;
-        const sched = findScheduledDates(name, itinerary);
+        const sched = findScheduledDates(loc.displayTitle || name, itinerary);
         explore.push({
           uid: `exp_${s.row}`, row: s.row, col: 8, nameCol: 9, sheet: '每日行程', colLetter: 'H',
           cat: curCat === 'life' ? 'todo' : curCat,
-          done: Boolean(s.done), name, note: s.note || '',
+          done: Boolean(s.done), name: loc.displayTitle || name, note: loc.displayNote,
           link: mapUrl || refUrl, mapUrl, refUrl,
           area: loc.area,
           tag: curCat === 'life' ? '生活體驗' : (curCat === 'surf' ? '湘南衝浪' : guessTag(name, s.note || '', curCat)),
-          lat: loc.lat, lng: loc.lng,
+          lat: loc.lat, lng: loc.lng, locInfo: loc,
           scheduledDates: sched.map(d => d.md),
           scheduledFullDates: sched.map(d => d.date)
         });
@@ -1194,18 +1762,18 @@
       let curM = 'run';
       for (const r of (raw.runs || [])) {
         if (['日本當地待辦', '逛街候選｜不先排日'].includes(r.name)) { curM = 'todo'; continue; }
-        const loc = findLoc(r.name, `${r.note} ${r.link || ''}`);
+        const loc = resolveItemLocation(r, { isExplore: true });
         const rawLink = r.link || null;
-        const mapUrl = isMapUrl(rawLink) ? rawLink : buildGoogleMapsUrl(r.name, loc);
+        const mapUrl = isMapUrl(rawLink) ? rawLink : buildGoogleMapsUrl(loc.displayTitle || r.name, loc);
         const refUrl = (rawLink && !isMapUrl(rawLink)) ? rawLink : null;
-        const sched = findScheduledDates(r.name, itinerary);
+        const sched = findScheduledDates(loc.displayTitle || r.name, itinerary);
         const obj = {
           uid: `run_${r.row}`, row: r.row, col: 13, nameCol: 14, sheet: '每日行程', colLetter: 'M',
           cat: curM === 'run' ? 'runs' : 'todo',
           tag: curM === 'run' ? '跑團' : '當地待辦',
-          done: Boolean(r.done), name: r.name, note: r.note || '',
+          done: Boolean(r.done), name: loc.displayTitle || r.name, note: loc.displayNote,
           link: mapUrl || refUrl, mapUrl, refUrl,
-          area: loc.area, lat: loc.lat, lng: loc.lng,
+          area: loc.area, lat: loc.lat, lng: loc.lng, locInfo: loc,
           scheduledDates: sched.map(d => d.md),
           scheduledFullDates: sched.map(d => d.date)
         };
@@ -1258,9 +1826,9 @@
       // Dynamically build Travel Document Wallet from live synced sheet links
       const docs = [];
       const tr866 = itinerary.find(x => x.title.includes('TR866') && x.refUrl);
-      if (tr866) docs.push({ id: 'doc_tr866', leg: 'outbound', icon: '🎫', title: '去程電子機票 PDF（酷航 TR866）', sub: `${tr866.time}｜${tr866.place}`, url: tr866.refUrl });
+      if (tr866) docs.push({ id: 'doc_tr866', leg: 'outbound', icon: '🎫', title: '去程電子機票 PDF（酷航 TR866）', sub: `${tr866.time}｜${tr866.displayPlace || tr866.place}`, url: tr866.refUrl });
       const br189 = itinerary.find(x => x.title.includes('BR189') && x.refUrl);
-      if (br189) docs.push({ id: 'doc_br189', leg: 'return', icon: '🎫', title: '回程電子機票 PDF（長榮 BR189）', sub: `${br189.time}｜${br189.place}`, url: br189.refUrl });
+      if (br189) docs.push({ id: 'doc_br189', leg: 'return', icon: '🎫', title: '回程電子機票 PDF（長榮 BR189）', sub: `${br189.time}｜${br189.displayPlace || br189.place}`, url: br189.refUrl });
       const milDoc = prep.find(p => p.item.includes('役男') && p.link);
       if (milDoc) docs.push({ id: 'doc_mil', leg: 'outbound', icon: '📄', title: milDoc.item, sub: milDoc.detail || '出發前確認離線可開', url: milDoc.link });
       docs.push({ id: 'doc_vjw', leg: 'both', icon: '🛂', title: 'Visit Japan Web（入境＆退稅 QR）', sub: '入境海關 QR；回程羽田 T3 也可用於免稅退款', url: 'https://vjw-lp.digital.go.jp/en/' });
@@ -1322,7 +1890,10 @@
         extractInlineUrls,
         labelForUrl
       };
-      return applyPendingOps(normalized);
+      const finalTrip = applyPendingOps(normalized);
+      // Schedule low-rate privacy-safe geocoding for unresolved public venues in itinerary & inspiration
+      scheduleAutoGeocode([...finalTrip.itinerary, ...finalTrip.allInspiration]);
+      return finalTrip;
     }
 
     function loadInitialData() {
@@ -1347,14 +1918,6 @@
       return (nowJst.getFullYear() === 2027 && nowJst.getMonth() === 0 && nowJst.getDate() >= 7) ? 'return' : 'outbound';
     }
 
-    let localPrefs = { pockets: {}, customDocs: [], localChecks: {}, starredShop: [] };
-    try {
-      const sp = JSON.parse(localStorage.getItem(LOCAL_PREF_KEY) || 'null');
-      if (sp) localPrefs = { pockets: sp.pockets || {}, customDocs: sp.customDocs || [], localChecks: sp.localChecks || {}, starredShop: sp.starredShop || [] };
-    } catch (e) {}
-    function saveLocalPrefs() {
-      try { localStorage.setItem(LOCAL_PREF_KEY, JSON.stringify(localPrefs)); } catch (e) {}
-    }
     function isShopStarred(name) { return (localPrefs.starredShop || []).includes(name); }
     function toggleShopStar(name) {
       const arr = localPrefs.starredShop || [];
@@ -1858,7 +2421,6 @@
             _isOfflineState = false;
             localStorage.setItem(CACHE_KEY, JSON.stringify(raw));
             TRIP = normalizeData(raw);
-            scheduleAutoGeocode(TRIP.allInspiration);
             if (!TRIP.itinerary.some(x => x.date === state.selectedDate)) {
               state.selectedDate = detectInitialDate();
               state.pocketDate = state.selectedDate;
@@ -2005,20 +2567,110 @@
       showToast(`已複製：${_navPlaceName}`, '複製');
     }
 
+    let _manualCoordTarget = null;
+    function openManualCoordModal(manualKey, title, curLat = null, curLng = null) {
+      if (!manualKey) return;
+      _manualCoordTarget = { manualKey, title: title || '' };
+      const existing = localPrefs.manualCoords && localPrefs.manualCoords[manualKey];
+      document.getElementById('manual-coord-subtitle').textContent = title || manualKey;
+      const inputEl = document.getElementById('manual-coord-input');
+      const errEl = document.getElementById('manual-coord-error');
+      const clearBtn = document.getElementById('manual-coord-clear-btn');
+      const copyBtn = document.getElementById('manual-coord-copy-tag');
+      errEl.classList.add('hidden');
+      errEl.textContent = '';
+      if (existing && isTripRegionCoord(Number(existing.lat), Number(existing.lng))) {
+        inputEl.value = `${Number(existing.lat).toFixed(5)}, ${Number(existing.lng).toFixed(5)}`;
+        clearBtn.classList.remove('hidden');
+        copyBtn.classList.remove('hidden');
+      } else if (curLat !== null && curLng !== null && isTripRegionCoord(Number(curLat), Number(curLng))) {
+        inputEl.value = `${Number(curLat).toFixed(5)}, ${Number(curLng).toFixed(5)}`;
+        clearBtn.classList.add('hidden');
+        copyBtn.classList.remove('hidden');
+      } else {
+        inputEl.value = '';
+        clearBtn.classList.add('hidden');
+        copyBtn.classList.add('hidden');
+      }
+      const m = document.getElementById('manual-coord-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+    function closeManualCoordModal() {
+      const m = document.getElementById('manual-coord-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+      _manualCoordTarget = null;
+    }
+    function saveManualCoord() {
+      if (!_manualCoordTarget) return;
+      const inputEl = document.getElementById('manual-coord-input');
+      const errEl = document.getElementById('manual-coord-error');
+      const parsed = parseManualCoordInput(inputEl.value);
+      if (!parsed.valid) {
+        errEl.textContent = parsed.reason;
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (!localPrefs.manualCoords) localPrefs.manualCoords = {};
+      localPrefs.manualCoords[_manualCoordTarget.manualKey] = {
+        lat: Number(parsed.lat.toFixed(6)),
+        lng: Number(parsed.lng.toFixed(6)),
+        ts: Date.now()
+      };
+      saveLocalPrefs();
+      closeManualCoordModal();
+      if (LAST_RAW_DATA) TRIP = normalizeData(LAST_RAW_DATA);
+      showToast('已更新本機手動座標', '本機');
+      render();
+    }
+    function clearManualCoord() {
+      if (!_manualCoordTarget) return;
+      if (localPrefs.manualCoords) delete localPrefs.manualCoords[_manualCoordTarget.manualKey];
+      saveLocalPrefs();
+      closeManualCoordModal();
+      if (LAST_RAW_DATA) TRIP = normalizeData(LAST_RAW_DATA);
+      showToast('已清除本機座標覆寫', '本機');
+      render();
+    }
+    function copyManualCoordTag() {
+      const inputEl = document.getElementById('manual-coord-input');
+      const parsed = parseManualCoordInput(inputEl.value);
+      if (!parsed.valid) {
+        const errEl = document.getElementById('manual-coord-error');
+        errEl.textContent = parsed.reason;
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const tag = `[座標:${parsed.lat.toFixed(5)},${parsed.lng.toFixed(5)}]`;
+      copyTextWithToast(tag, '已複製座標標記', '試算表');
+    }
+
+    function locPrecisionBadge(precision, source) {
+      if (source === 'manual') return '<span class="itin-loc-pill itin-loc-manual">✎ 本機座標</span>';
+      if (source === 'sheet_marker') return '<span class="itin-loc-pill itin-loc-exact">📌 試算表座標</span>';
+      if (source === 'raw_coord' || source === 'map_url') return '<span class="itin-loc-pill itin-loc-exact">✓ 精準座標</span>';
+      if (source === 'geocode') return '<span class="itin-loc-pill itin-loc-exact">◎ 已驗證座標</span>';
+      if (precision === 'area') return '<span class="itin-loc-pill itin-loc-area">≈ 估計區域</span>';
+      return '';
+    }
+
     // ---- Expanded Multi-Line Map Footer ----
     function renderMapFooterInner(pin, emptyText = '點擊地圖標記或下方卡片查看完整資訊與導航') {
       if (!pin) return `<p class="text-xs text-[#6B655B] py-1">${esc(emptyText)}</p>`;
       const metaText = pin.meta || '';
       const detailText = pin.detail || pin.sub || '';
       const hasNav = Boolean(pin.mapUrl || pin.refUrl);
+      const precBadge = locPrecisionBadge(pin.precision, pin.source);
+      const overlapNote = pin.overlapCount > 1 ? `<span class="text-[10px] text-[#6B655B] bg-[#F2EFE8] px-1.5 py-0.5 rounded">同地點共 ${pin.overlapCount} 筆已自動分開顯示</span>` : '';
       return `
         <div class="w-full space-y-1.5">
           <div class="flex items-start justify-between gap-2.5">
             <div class="flex items-start gap-2 min-w-0">
               <span class="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style="background:${pin.color || '#C24B38'}"></span>
               <div class="min-w-0">
-                <p class="text-[13px] font-semibold text-[#1F1E1C] leading-snug break-words">${esc(pin.title)}</p>
+                <p class="text-[13px] font-semibold text-[#1F1E1C] leading-snug break-words">${pin.badge && pin.badge !== '✈' && pin.badge !== '★' ? `<span class="text-[#C24B38] mr-1">#${esc(pin.badge)}</span>` : ''}${esc(pin.title)}</p>
                 ${metaText ? `<p class="text-[11px] font-medium text-[#2E4A62] mt-0.5 break-words">${esc(metaText)}</p>` : ''}
+                ${(precBadge || overlapNote) ? `<div class="flex items-center flex-wrap gap-1 mt-1">${precBadge}${overlapNote}</div>` : ''}
               </div>
             </div>
             ${hasNav ? `<button onclick="openNavAction('${esc(pin.title)}','${esc(pin.mapUrl||'')}','${esc(pin.refUrl||'')}')" class="shrink-0 inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-[#2E4A62] text-white cursor-pointer">導航 ↗</button>` : ''}
@@ -2032,30 +2684,75 @@
       if (box && pin) box.innerHTML = renderMapFooterInner(pin);
     }
 
+    // Pixel-space deterministic spidering for markers sharing identical/equivalent coords
+    function computeOverlapOffsets(pins) {
+      const groups = [];
+      const visited = new Set();
+      for (let i = 0; i < pins.length; i++) {
+        if (visited.has(i) || !pins[i].lat || !pins[i].lng) continue;
+        const grp = [i];
+        visited.add(i);
+        for (let j = i + 1; j < pins.length; j++) {
+          if (visited.has(j) || !pins[j].lat || !pins[j].lng) continue;
+          if (Math.hypot(pins[i].lat - pins[j].lat, pins[i].lng - pins[j].lng) < 0.0002) {
+            grp.push(j);
+            visited.add(j);
+          }
+        }
+        groups.push(grp);
+      }
+      const offsets = new Map();
+      for (const grp of groups) {
+        const k = grp.length;
+        if (k === 1) {
+          offsets.set(grp[0], { dx: 0, dy: 0, count: 1, slot: 0 });
+        } else if (k === 2) {
+          offsets.set(grp[0], { dx: -15, dy: 0, count: 2, slot: 0 });
+          offsets.set(grp[1], { dx: 15, dy: 0, count: 2, slot: 1 });
+        } else {
+          const radius = 16 + Math.max(0, k - 3) * 3;
+          grp.forEach((pinIdx, slot) => {
+            const theta = -Math.PI / 2 + (2 * Math.PI * slot) / k;
+            offsets.set(pinIdx, {
+              dx: Math.round(radius * Math.cos(theta)),
+              dy: Math.round(radius * Math.sin(theta)),
+              count: k,
+              slot
+            });
+          });
+        }
+      }
+      return offsets;
+    }
+
     // ---- Real OpenStreetMap Leaflet Controller ----
     function mountLeafletMap(containerId, primaryPins, nearbyPins, showRoute, flightArcs, isModalMap = false) {
       const el = document.getElementById(containerId);
       if (!el || typeof L === 'undefined') return;
-      if (isModalMap) { if (pocketMap) { pocketMap.remove(); pocketMap = null; } }
-      else { if (leafletMap) { leafletMap.remove(); leafletMap = null; } }
+      if (isModalMap) { if (pocketMap) { try { pocketMap.stop(); pocketMap.remove(); } catch (e) {} pocketMap = null; } }
+      else { if (leafletMap) { try { leafletMap.stop(); leafletMap.remove(); } catch (e) {} leafletMap = null; } }
 
-      const map = L.map(el, { zoomControl: false, attributionControl: true }).setView([35.658, 139.71], 12);
+      const map = L.map(el, { zoomControl: false, attributionControl: true, zoomAnimation: false }).setView([35.658, 139.71], 12, { animate: false });
       L.control.zoom({ position: 'bottomleft' }).addTo(map);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
       const layers = L.layerGroup().addTo(map);
       if (isModalMap) pocketMap = map; else { leafletMap = map; leafletLayers = layers; }
 
       const fitCoords = [];
-      const tokyoPins = primaryPins.filter(p => p.lat >= 35.50 && p.lat <= 35.75 && p.lng >= 139.55 && p.lng <= 139.85);
-      const hasOutlier = primaryPins.length > tokyoPins.length && tokyoPins.length > 0;
-      const isRegional = !isModalMap && state.mapScope === 'all' && (hasOutlier || flightArcs.length > 0);
+      const isTokyoCore = p => p.lat >= 35.50 && p.lat <= 35.75 && p.lng >= 139.55 && p.lng <= 139.85;
+      const nonFlightPins = primaryPins.filter(p => p.badge !== '✈');
+      const tokyoPins = nonFlightPins.filter(isTokyoCore);
+      const hasSuburbanOutlier = nonFlightPins.length > tokyoPins.length && tokyoPins.length > 0;
+      const hasFlights = (flightArcs || []).length > 0;
+      const isRegional = !isModalMap && state.mapScope === 'all' && (hasSuburbanOutlier || hasFlights);
 
       (flightArcs || []).forEach(a => {
         L.polyline([[a.from.lat, a.from.lng], [a.to.lat, a.to.lng]], { color: '#2E4A62', weight: 2.2, dashArray: '6 6', opacity: 0.8 }).addTo(layers);
         if (isRegional) fitCoords.push([a.from.lat, a.from.lng], [a.to.lat, a.to.lng]);
       });
 
-      const routePins = isRegional ? [] : (isModalMap ? primaryPins : (hasOutlier ? tokyoPins : primaryPins).filter(p => p.badge !== '✈'));
+      // Route polyline connects ALL non-flight itinerary pins in pre-assigned order (never silently drops suburban stops)
+      const routePins = isModalMap ? primaryPins : nonFlightPins.filter(p => p.badge !== '★');
       if (showRoute && routePins.length > 1) {
         L.polyline(routePins.map(p => [p.lat, p.lng]), { color: isModalMap ? '#B87424' : '#C24B38', weight: 2.5, dashArray: '5 5', opacity: 0.8 }).addTo(layers);
       }
@@ -2069,26 +2766,32 @@
         });
       }
 
-      const visiblePrimary = isRegional ? primaryPins.filter(p => p.badge === '✈' || p.badge === '1') : primaryPins;
+      // NEVER hide itinerary markers in regional or city mode: always render all primaryPins
+      const visiblePrimary = primaryPins;
       if (visiblePrimary.length > 12) el.classList.add('jp-map-dense'); else el.classList.remove('jp-map-dense');
-      const pinWraps = [];
+      const overlapOffsets = computeOverlapOffsets(visiblePrimary);
       visiblePrimary.forEach((p, idx) => {
         if (!p.lat || !p.lng) return;
-        const fill = p.color || '#C24B38';
+        const ov = overlapOffsets.get(idx) || { dx: 0, dy: 0, count: 1, slot: 0 };
+        p.overlapCount = ov.count;
+        const isArea = p.precision === 'area';
+        const fill = isArea ? '#7A6A53' : (p.color || '#C24B38');
         const isSel = state.selectedPinId && p.id === state.selectedPinId;
         const icon = L.divIcon({
           className: '',
-          html: `<div class="jp-pin-wrap ${isSel ? 'jp-pin-selected' : ''}" data-pin-id="${esc(p.id)}"><div class="jp-pin-dot" style="background:${fill}">${esc(p.badge || (idx + 1))}</div><div class="jp-pin-label">${esc(shortPinName(p.title))}</div></div>`,
-          iconSize: [24, 24]
+          html: `<div class="jp-pin-wrap ${isSel ? 'jp-pin-selected' : ''} ${isArea ? 'jp-pin-area' : ''}" data-pin-id="${esc(p.id)}" data-pin-badge="${esc(p.badge || (idx + 1))}" data-pin-precision="${esc(p.precision || 'exact')}" data-overlap-count="${ov.count}"><div class="jp-pin-dot" style="background:${fill}">${esc(p.badge || (idx + 1))}</div><div class="jp-pin-label">${esc(shortPinName(p.title))}</div></div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12 - ov.dx, 12 - ov.dy]
         });
-        const m = L.marker([p.lat, p.lng], { icon, zIndexOffset: isSel ? 700 : 500 }).addTo(layers);
-        pinWraps.push({ m, id: p.id });
+        const m = L.marker([p.lat, p.lng], { icon, zIndexOffset: isSel ? 800 : (500 + ov.slot * 10) }).addTo(layers);
         if (!isModalMap) m.on('click', () => {
           state.selectedPinId = p.id;
           updateMapFooter(p);
           el.querySelectorAll('.jp-pin-wrap').forEach(w => w.classList.toggle('jp-pin-selected', w.dataset.pinId === p.id));
         });
-        if (isModalMap || isRegional || !hasOutlier || (p.lat >= 35.50 && p.lat <= 35.75 && p.lng >= 139.55 && p.lng <= 139.85)) {
+        // Include ALL non-flight pins in fitBounds by default so suburban/regional outliers are never silently hidden off-screen.
+        // Only Taiwan-end flight pins ('✈') wait for 'all' regional flight scope.
+        if (isModalMap || isRegional || p.badge !== '✈') {
           fitCoords.push([p.lat, p.lng]);
         }
       });
@@ -2098,9 +2801,13 @@
         L.marker([state.userLoc.lat, state.userLoc.lng], { icon: gpsIcon, zIndexOffset: 900 }).addTo(layers);
       }
 
-      if (fitCoords.length === 1) map.setView(fitCoords[0], 14);
-      else if (fitCoords.length > 1) map.fitBounds(fitCoords, { padding: [38, 38], maxZoom: 15 });
-      setTimeout(() => { map.invalidateSize(); }, 150);
+      if (fitCoords.length === 1) map.setView(fitCoords[0], 14, { animate: false });
+      else if (fitCoords.length > 1) map.fitBounds(fitCoords, { padding: [42, 42], maxZoom: 15, animate: false });
+      setTimeout(() => {
+        if ((isModalMap ? pocketMap : leafletMap) === map && map._mapPane) {
+          try { map.invalidateSize(false); } catch (e) {}
+        }
+      }, 150);
     }
 
     function focusPinOnMap(lat, lng, pinObj, mapElId = 'itin-map') {
@@ -2380,24 +3087,74 @@
 
     // ---- TAB 1: ITINERARY (WITH INTEGRATED POCKET + BOARDING SHORTCUT) ----
     function buildDayMapData(activeItems, pocketItems) {
-      const flightArcs = [], dayPins = [];
-      activeItems.forEach((x) => {
+      const flightArcs = [], dayPins = [], missingItems = [], nonPlaceItems = [];
+      const rowMetaMap = new Map();
+      let seqNum = 0;
+
+      activeItems.forEach((x, idx) => {
+        const rowId = (x.row !== undefined && x.row !== null) ? x.row : `idx_${idx}`;
+        const loc = x.locInfo || {};
+        const dispTitle = x.displayTitle || stripCoordTags(x.title);
+        const dispPlace = x.displayPlace !== undefined ? x.displayPlace : stripCoordTags(x.place);
+        const dispNote = x.displayNote !== undefined ? x.displayNote : stripCoordTags(x.note);
+
+        if (loc.source === 'non_place') {
+          const npInfo = {
+            rowId, stopNum: null, pin: null, isNonPlace: true,
+            nonPlaceReason: loc.nonPlaceReason || '不需地圖',
+            nonPlaceIcon: loc.nonPlaceIcon || '⏸',
+            missingCoord: false, precision: 'none', source: 'non_place',
+            coordWarning: null, manualKey: loc.manualKey || makeManualCoordKey(x)
+          };
+          rowMetaMap.set(rowId, npInfo);
+          nonPlaceItems.push({ row: rowId, title: dispTitle, reason: npInfo.nonPlaceReason });
+          return;
+        }
+
+        // Pre-assign stable sequential number in original itinerary order BEFORE checking coordinates
+        const stopNum = ++seqNum;
+        const badgeStr = String(stopNum);
+        const manualKey = loc.manualKey || makeManualCoordKey(x);
+
         if (x.title.includes('TR866') || (x.place && x.place.includes('TPE') && x.place.includes('NRT'))) {
           flightArcs.push({ label: 'TR866 TPE → NRT', from: { lat: 25.0797, lng: 121.2342 }, to: { lat: 35.7720, lng: 140.3929 } });
-          dayPins.push({ id: `itin_${x.row}_tpe`, lat: 25.0797, lng: 121.2342, title: '去程起飛｜桃園機場 TPE', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taoyuan+International+Airport', color: '#2E4A62', badge: '✈' });
-          dayPins.push({ id: `itin_${x.row}`, lat: 35.7720, lng: 140.3929, title: '去程抵達｜成田機場 NRT', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Narita+International+Airport', color: '#C24B38', badge: '1' });
+          dayPins.push({ id: `itin_${rowId}_tpe`, lat: 25.0797, lng: 121.2342, title: '去程起飛｜桃園機場 TPE', meta: `${x.time}｜${dispTitle}`, detail: dispNote || dispPlace, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taoyuan+International+Airport', color: '#2E4A62', badge: '✈', precision: 'exact', source: 'static_poi' });
+          const nrtPin = { id: `itin_${rowId}`, lat: 35.7720, lng: 140.3929, title: '去程抵達｜成田機場 NRT', meta: `${x.time}｜${dispTitle}`, detail: dispNote || dispPlace, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Narita+International+Airport', color: '#C24B38', badge: badgeStr, precision: 'exact', source: 'static_poi' };
+          dayPins.push(nrtPin);
+          rowMetaMap.set(rowId, { rowId, stopNum, pin: nrtPin, isNonPlace: false, missingCoord: false, precision: 'exact', source: 'static_poi', coordWarning: null, manualKey });
         } else if (x.title.includes('BR189') || (x.place && x.place.includes('HND') && x.place.includes('TSA'))) {
           flightArcs.push({ label: 'BR189 HND → TSA', from: { lat: 35.5494, lng: 139.7798 }, to: { lat: 25.0697, lng: 121.5525 } });
-          dayPins.push({ id: `itin_${x.row}`, lat: 35.5494, lng: 139.7798, title: '回程起飛｜羽田機場 HND T3', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Haneda+Airport+Terminal+3', color: '#C24B38', badge: '1' });
-          dayPins.push({ id: `itin_${x.row}_tsa`, lat: 25.0697, lng: 121.5525, title: '回程抵達｜台北松山 TSA', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taipei+Songshan+Airport', color: '#2E4A62', badge: '✈' });
+          const hndPin = { id: `itin_${rowId}`, lat: 35.5494, lng: 139.7798, title: '回程起飛｜羽田機場 HND T3', meta: `${x.time}｜${dispTitle}`, detail: dispNote || dispPlace, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Haneda+Airport+Terminal+3', color: '#C24B38', badge: badgeStr, precision: 'exact', source: 'static_poi' };
+          dayPins.push(hndPin);
+          dayPins.push({ id: `itin_${rowId}_tsa`, lat: 25.0697, lng: 121.5525, title: '回程抵達｜台北松山 TSA', meta: `${x.time}｜${dispTitle}`, detail: dispNote || dispPlace, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taipei+Songshan+Airport', color: '#2E4A62', badge: '✈', precision: 'exact', source: 'static_poi' });
+          rowMetaMap.set(rowId, { rowId, stopNum, pin: hndPin, isNonPlace: false, missingCoord: false, precision: 'exact', source: 'static_poi', coordWarning: null, manualKey });
         } else if (x.lat && x.lng) {
-          dayPins.push({ id: `itin_${x.row}`, lat: x.lat, lng: x.lng, title: x.title, meta: [x.time, x.place].filter(Boolean).join('｜'), detail: x.note || '', mapUrl: x.mapUrl, refUrl: x.refUrl || null, color: '#C24B38', badge: String(dayPins.filter(p => p.badge !== '✈').length + 1) });
+          const precision = loc.precision || 'exact';
+          const source = loc.source || 'static_poi';
+          const pin = {
+            id: `itin_${rowId}`, lat: x.lat, lng: x.lng, title: dispTitle,
+            meta: [x.time, dispPlace].filter(Boolean).join('｜'),
+            detail: dispNote || '', mapUrl: x.mapUrl, refUrl: x.refUrl || null,
+            color: precision === 'area' ? '#7A6A53' : '#C24B38',
+            badge: badgeStr, precision, source
+          };
+          dayPins.push(pin);
+          rowMetaMap.set(rowId, { rowId, stopNum, pin, isNonPlace: false, missingCoord: false, precision, source, coordWarning: null, manualKey });
+        } else {
+          const warning = loc.coordWarning || '尚未取得驗證座標';
+          rowMetaMap.set(rowId, { rowId, stopNum, pin: null, isNonPlace: false, missingCoord: true, precision: 'none', source: 'missing', coordWarning: warning, manualKey });
+          missingItems.push({ stopNum, row: rowId, title: dispTitle, place: dispPlace, warning, manualKey });
         }
       });
+
       (pocketItems || []).forEach(p => {
-        if (p.lat && p.lng) dayPins.push({ id: `pk_${p.uid}`, lat: p.lat, lng: p.lng, title: p.name, meta: `今日想去口袋・${p.area}`, detail: p.note || '', mapUrl: p.mapUrl || p.link, refUrl: p.refUrl || null, color: '#B87424', badge: '★' });
+        if (p.lat && p.lng) {
+          const precision = p.locInfo?.precision || 'exact';
+          const source = p.locInfo?.source || 'static_poi';
+          dayPins.push({ id: `pk_${p.uid}`, lat: p.lat, lng: p.lng, title: p.name, meta: `今日想去口袋・${p.area}`, detail: p.note || '', mapUrl: p.mapUrl || p.link, refUrl: p.refUrl || null, color: '#B87424', badge: '★', precision, source });
+        }
       });
-      return { dayPins, flightArcs };
+      return { dayPins, flightArcs, rowMetaMap, missingItems, nonPlaceItems };
     }
 
     function renderItinerary() {
@@ -2407,7 +3164,7 @@
       const isOutboundDay = state.selectedDate.startsWith('12/30') || state.selectedDate.startsWith('12/31');
       const isReturnDay = state.selectedDate.startsWith('1/9');
       const pocketItems = getPocketIds(state.selectedDate).map(id => TRIP.allInspiration.find(x => x.uid === id)).filter(Boolean);
-      const { dayPins, flightArcs } = buildDayMapData(activeItems, pocketItems);
+      const { dayPins, flightArcs, rowMetaMap, missingItems } = buildDayMapData(activeItems, pocketItems);
 
       const nowJst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }));
       const tripStart = new Date('2026-12-31T00:00:00+09:00');
@@ -2432,12 +3189,12 @@
           </div>
         `;
       } else {
-        const nextItem = todayItems[0] || activeItems[0] || { title: '自由安排時間', time: 'JST', place: '東京市區', mapUrl: 'https://www.google.com/maps/search/?api=1&query=Gotanda+Tokyo' };
+        const nextItem = todayItems[0] || activeItems[0] || { title: '自由安排時間', displayTitle: '自由安排時間', time: 'JST', place: '東京市區', displayPlace: '東京市區', mapUrl: 'https://www.google.com/maps/search/?api=1&query=Gotanda+Tokyo' };
         heroHtml = `
           <div class="mx-4 mt-3 p-3.5 rounded-2xl bg-[#1F1E1C] text-[#F6F3EC] shadow-sm">
             <div class="flex items-center justify-between"><span class="text-[11px] px-2 py-0.5 rounded-full bg-[#C24B38] text-white font-medium">JST 今日焦點・${esc(todayMd)}</span><span class="text-xs text-[#C8BFB0]">${esc(nextItem.time || '進行中')}</span></div>
             <div class="mt-2 flex items-center justify-between gap-3">
-              <div class="min-w-0"><p class="text-sm font-semibold truncate">${esc(nextItem.title)}</p><p class="text-xs text-[#C8BFB0] truncate mt-0.5">${esc(nextItem.place || nextItem.note)}</p></div>
+              <div class="min-w-0"><p class="text-sm font-semibold truncate">${esc(nextItem.displayTitle || nextItem.title)}</p><p class="text-xs text-[#C8BFB0] truncate mt-0.5">${esc(nextItem.displayPlace || nextItem.displayNote || nextItem.place || nextItem.note)}</p></div>
               ${nextItem.mapUrl ? `<a href="${esc(nextItem.mapUrl)}" target="_blank" rel="noopener" class="shrink-0 text-xs px-3 py-2 rounded-xl bg-[#2E4A62] text-white font-medium no-underline">導航 ↗</a>` : ''}
             </div>
           </div>
@@ -2467,24 +3224,47 @@
 
       const defaultPin = dayPins.find(p => p.badge !== '✈') || dayPins[0] || null;
       const showScope = flightArcs.length > 0;
+      const hasAreaPins = dayPins.some(p => p.precision === 'area');
+
+      const mapMissingWarningHtml = missingItems.length ? `
+        <div data-map-missing-warning="true" class="mt-2.5 rounded-2xl bg-[#FFF9EE] border border-[#E8D5B5] p-3 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <p class="text-xs font-semibold text-[#9A5B13]">⚠️ 本日有 ${missingItems.length} 個行程尚缺驗證座標（未標於地圖，已保留原編號）</p>
+          </div>
+          <div class="space-y-1.5">
+            ${missingItems.map(mi => `
+              <div data-missing-item-num="${mi.stopNum}" class="flex items-center justify-between gap-2 bg-white/85 rounded-xl px-2.5 py-1.5 border border-[#EFE0C4]">
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold text-[#1F1E1C] break-words"><span class="text-[#B45309] mr-1">#${mi.stopNum}</span>${esc(mi.title)}</p>
+                  <p class="text-[11px] text-[#8F5614] break-words">${esc(mi.warning)}</p>
+                </div>
+                <button type="button" data-manual-key="${esc(mi.manualKey)}" data-manual-title="#${mi.stopNum} ${esc(mi.title)}" onclick="openManualCoordModal(this.dataset.manualKey, this.dataset.manualTitle)" class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-lg bg-[#2E4A62] text-white font-semibold cursor-pointer whitespace-nowrap">設定座標</button>
+              </div>
+            `).join('')}
+          </div>
+          <p class="text-[10px] text-[#7D6548] leading-snug">可在試算表 D 或 F 欄加上 <span class="font-mono">[座標:35.65622,139.66975]</span> 同步全員，或點「設定座標」於本機立即修正。</p>
+        </div>
+      ` : '';
 
       const mapHtml = `
         <div class="px-4">
-          <div class="flex items-center justify-between mb-2">
-            <div class="flex items-center gap-2 text-xs text-[#6B655B]">
+          <div class="flex items-center justify-between mb-2 gap-2 flex-wrap">
+            <div class="flex items-center gap-2 text-xs text-[#6B655B] flex-wrap">
               <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#C24B38]"></span>行程</span>
+              ${hasAreaPins ? `<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#7A6A53] inline-block" style="border:1.5px dashed #F6F3EC;box-shadow:0 0 0 1px #7A6A53;"></span>估計區域</span>` : ''}
               ${pocketItems.length ? `<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#B87424]"></span>口袋 (${pocketItems.length})</span>` : ''}
             </div>
             <label class="inline-flex items-center gap-1.5 text-xs text-[#2E4A62] font-medium cursor-pointer"><input type="checkbox" ${state.showNearbyShops?'checked':''} onchange="state.showNearbyShops=!state.showNearbyShops;render()" class="accent-[#2E4A62] w-3.5 h-3.5" />顯示附近靈感</label>
           </div>
           <div class="relative rounded-2xl overflow-hidden border border-[#DFD8CA] bg-[#EDE9DF]">
             <div class="absolute top-2 left-2 right-2 z-[400] flex items-center justify-between gap-1.5 pointer-events-none">
-              <div class="pointer-events-auto flex items-center gap-1">${showScope ? `<button onclick="toggleMapScope()" class="text-[11px] font-medium px-2.5 py-1 rounded-full border shadow-sm cursor-pointer ${state.mapScope==='all'?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white/95 text-[#2E4A62] border-[#DFD8CA]'}">${state.mapScope==='all'?'聚焦東京':'看全景航線'}</button>` : ''}</div>
+              <div class="pointer-events-auto flex items-center gap-1">${showScope ? `<button onclick="toggleMapScope()" class="text-[11px] font-medium px-2.5 py-1 rounded-full border shadow-sm cursor-pointer ${state.mapScope==='all'?'bg-[#2E4A62] text-white border-[#2E4A62]':'bg-white/95 text-[#2E4A62] border-[#DFD8CA]'}">${state.mapScope==='all'?'聚焦日本行程':'看全景航線'}</button>` : ''}</div>
               <div class="pointer-events-auto flex items-center gap-1"><button onclick="locateMeLive(false)" class="px-2.5 py-1 rounded-full border text-[11px] font-medium shadow-sm cursor-pointer ${state.userLoc?'bg-[#2563EB] text-white border-[#2563EB]':'bg-white/95 border-[#DFD8CA] text-[#2563EB]'}">◎ 我的位置</button></div>
             </div>
             <div id="itin-map" class="w-full h-[250px]"></div>
             <div id="map-selected-bar" class="bg-white border-t border-[#E5DFD3] px-3.5 py-3">${renderMapFooterInner(defaultPin)}</div>
           </div>
+          ${mapMissingWarningHtml}
         </div>
       `;
 
@@ -2520,27 +3300,55 @@
         </div>
       `;
 
+      let activeIdx = 0;
       const timelineHtml = `
         <div class="px-4 mt-3 space-y-2.5">
           ${dayItems.map(x => {
             if (!x.title) return `<div class="px-3.5 py-2.5 rounded-xl border border-dashed border-[#D8D0C0] bg-[#FAF8F3] flex items-center justify-between text-xs text-[#8C8476]"><span>${esc(x.time||'空檔')}｜${isReturnDay?'返抵台北・自由安排':'自由空檔（可從靈感庫挑點放進口袋）'}</span>${isReturnDay?'':`<button onclick="state.pocketDate='${esc(state.selectedDate)}';switchTab('explore')" class="text-[#B87424] font-semibold cursor-pointer shrink-0 ml-2">挑點 →</button>`}</div>`;
-            const pinObj = dayPins.find(p => p.id === `itin_${x.row}`);
+            const rowId = (x.row !== undefined && x.row !== null) ? x.row : `idx_${activeIdx}`;
+            activeIdx++;
+            const meta = rowMetaMap.get(rowId) || { stopNum: null, pin: null, isNonPlace: false, missingCoord: false, precision: 'none', source: 'missing', manualKey: makeManualCoordKey(x) };
+            const pinObj = meta.pin;
+            const dispTitle = x.displayTitle || stripCoordTags(x.title);
+            const dispPlace = x.displayPlace !== undefined ? x.displayPlace : stripCoordTags(x.place);
+            const dispNote = x.displayNote !== undefined ? x.displayNote : stripCoordTags(x.note);
             const isHotelCard = (x.title.includes('入住') || x.title.includes('Do-C') || (x.status && x.status.includes('住宿'))) && !x.title.includes('借住');
             const agodaLink = isHotelCard ? ((x.refUrl && /agoda\.(com|onelink\.me)/i.test(x.refUrl)) ? x.refUrl : 'https://agoda.onelink.me/1640755593/?af_dp=agoda%3A%2F%2Fmmb&deep_link_value=agoda%3A%2F%2Fmmb&pid=Redirect&c=EmailQRCode&af_web_dp=https%3A%2F%2Fwww.agoda.com%2Fzh-tw%2Faccount%2Fbookings.html') : null;
             const otherRefUrl = (x.refUrl && x.refUrl !== agodaLink) ? x.refUrl : null;
             const isSecondStay = x.title.includes('接續入住') || x.title.includes('後段入住') || (x.date || '').startsWith('1/4');
             const hotelPdfBtn = isHotelCard ? (isSecondStay ? TRIP.hotelPdfs?.pdf2 : TRIP.hotelPdfs?.pdf1) : null;
             const hotelCheckinBtn = isHotelCard ? TRIP.hotelPdfs?.checkin : null;
+
+            const numBadgeHtml = meta.stopNum !== null
+              ? `<span data-itin-num="${meta.stopNum}" class="w-5 h-5 rounded-full text-[11px] font-bold inline-flex items-center justify-center shrink-0 ${meta.missingCoord ? 'itin-num-missing' : (meta.precision === 'area' ? 'itin-num-area' : 'bg-[#C24B38] text-white')}">${meta.stopNum}</span>`
+              : '';
+            const locBadgeHtml = meta.isNonPlace
+              ? `<span data-nonplace-reason="${esc(meta.nonPlaceReason)}" class="itin-loc-pill itin-loc-nonplace">${meta.nonPlaceIcon || '⏸'} ${esc(meta.nonPlaceReason)}</span>`
+              : (meta.missingCoord
+                ? `<span class="itin-loc-pill itin-loc-missing">⚠️ 未定位</span>`
+                : locPrecisionBadge(meta.precision, meta.source));
+
+            const cardMissingBox = meta.missingCoord ? `
+              <div data-card-missing-warning="true" class="mt-2 px-2.5 py-2 rounded-xl bg-[#FFF9EE] border border-[#E8D5B5] flex items-center justify-between gap-2">
+                <p class="text-[11px] text-[#8F5614] leading-snug break-words">⚠️ ${esc(meta.coordWarning || '尚未取得驗證座標')}</p>
+                <button type="button" data-manual-key="${esc(meta.manualKey)}" data-manual-title="#${meta.stopNum} ${esc(dispTitle)}" onclick="event.stopPropagation();openManualCoordModal(this.dataset.manualKey, this.dataset.manualTitle)" class="shrink-0 text-[11px] px-2 py-1 rounded-lg bg-[#2E4A62] text-white font-semibold cursor-pointer whitespace-nowrap">手動設定</button>
+              </div>
+            ` : '';
+
+            const showManualEditLink = !meta.isNonPlace && !meta.missingCoord && (meta.source === 'manual' || meta.precision === 'area' || meta.source === 'geocode');
+            const hasFooterActions = Boolean(x.mapUrl || otherRefUrl || agodaLink || hotelPdfBtn || hotelCheckinBtn || showManualEditLink);
+
             return `
-              <div onclick='${pinObj ? `focusPinOnMap(${pinObj.lat},${pinObj.lng},${JSON.stringify(pinObj).replace(/'/g,"&#39;")},"itin-map")` : ''}' class="card-surface rounded-2xl p-3.5 transition ${pinObj?'cursor-pointer active:scale-[0.99]':''}">
+              <div data-itin-card="true" data-itin-row="${esc(rowId)}" data-itin-stop="${meta.stopNum !== null ? meta.stopNum : ''}" onclick='${pinObj ? `focusPinOnMap(${pinObj.lat},${pinObj.lng},${JSON.stringify(pinObj).replace(/'/g,"&#39;")},"itin-map")` : ''}' class="card-surface rounded-2xl p-3.5 transition ${pinObj?'cursor-pointer active:scale-[0.99]':''}">
                 <div class="flex items-start justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">${pinObj?`<span class="w-5 h-5 rounded-full bg-[#C24B38] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">${pinObj.badge}</span>`:''}<span class="text-xs font-medium text-[#6B655B] truncate">${esc(x.time)}</span></div>
+                  <div class="flex items-center gap-1.5 min-w-0 flex-wrap">${numBadgeHtml}<span class="text-xs font-medium text-[#6B655B] truncate">${esc(x.time)}</span>${locBadgeHtml}</div>
                   ${statusBadge(x.status)}
                 </div>
-                <h3 class="text-sm font-semibold text-[#1F1E1C] mt-1.5 leading-snug">${esc(x.title)}</h3>
-                ${x.place ? `<p class="text-xs text-[#2E4A62] mt-1">📍 ${esc(x.place)}</p>` : ''}
-                ${x.note ? `<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed break-words">${esc(x.note)}</p>` : ''}
-                ${(x.mapUrl || otherRefUrl || agodaLink || hotelPdfBtn || hotelCheckinBtn) ? `<div class="mt-2.5 pt-2 border-t border-[#F0EBE0] flex items-center justify-end gap-2.5 flex-wrap">${agodaLink?`<a href="${esc(agodaLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-semibold text-[#C24B38] no-underline hover:underline">Agoda 訂單 ↗</a>`:''}${hotelPdfBtn?`<a href="${esc(hotelPdfBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">${isSecondStay?'後段確認 PDF':'前段確認 PDF'} ↗</a>`:''}${hotelCheckinBtn?`<a href="${esc(hotelCheckinBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">入住說明 ↗</a>`:''}${otherRefUrl?`<a href="${esc(otherRefUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#6B655B] no-underline hover:underline">${/mail\.google\.com/i.test(otherRefUrl)?'確認信':'相關檔案/官網'} ↗</a>`:''}${x.mapUrl?`<a href="${esc(x.mapUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">開啟 Google Maps 導航 ↗</a>`:''}</div>` : ''}
+                <h3 class="text-sm font-semibold text-[#1F1E1C] mt-1.5 leading-snug">${esc(dispTitle)}</h3>
+                ${dispPlace ? `<p class="text-xs text-[#2E4A62] mt-1 break-words">📍 ${esc(dispPlace)}</p>` : ''}
+                ${dispNote ? `<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed break-words">${esc(dispNote)}</p>` : ''}
+                ${cardMissingBox}
+                ${hasFooterActions ? `<div class="mt-2.5 pt-2 border-t border-[#F0EBE0] flex items-center justify-end gap-2.5 flex-wrap">${showManualEditLink?`<button type="button" data-manual-key="${esc(meta.manualKey)}" data-manual-title="#${meta.stopNum} ${esc(dispTitle)}" data-manual-lat="${pinObj?pinObj.lat:''}" data-manual-lng="${pinObj?pinObj.lng:''}" onclick="event.stopPropagation();openManualCoordModal(this.dataset.manualKey, this.dataset.manualTitle, this.dataset.manualLat?Number(this.dataset.manualLat):null, this.dataset.manualLng?Number(this.dataset.manualLng):null)" class="text-xs font-medium text-[#6B655B] hover:text-[#2E4A62] cursor-pointer mr-auto">✎ ${meta.source==='manual'?'修正／清除本機座標':'修正座標'}</button>`:''}${agodaLink?`<a href="${esc(agodaLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-semibold text-[#C24B38] no-underline hover:underline">Agoda 訂單 ↗</a>`:''}${hotelPdfBtn?`<a href="${esc(hotelPdfBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">${isSecondStay?'後段確認 PDF':'前段確認 PDF'} ↗</a>`:''}${hotelCheckinBtn?`<a href="${esc(hotelCheckinBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">入住說明 ↗</a>`:''}${otherRefUrl?`<a href="${esc(otherRefUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#6B655B] no-underline hover:underline">${/mail\.google\.com/i.test(otherRefUrl)?'確認信':'相關檔案/官網'} ↗</a>`:''}${x.mapUrl?`<a href="${esc(x.mapUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">開啟 Google Maps 導航 ↗</a>`:''}</div>` : ''}
               </div>
             `;
           }).join('')}
@@ -2587,7 +3395,9 @@
         meta: [x.scheduledDates && x.scheduledDates.length ? `已排 ${x.scheduledDates.join('、')}` : '', x.area, x.tag, state.nearestMode && Number.isFinite(x.dist) ? fmtDist(x.dist) : ''].filter(Boolean).join('・'),
         detail: x.note || '', mapUrl: x.mapUrl || x.link, refUrl: x.refUrl || null,
         color: x.inPocket ? '#B87424' : (x.cat === 'food' ? '#C24B38' : (x.cat === 'runs' ? '#3A6653' : '#2E4A62')),
-        badge: x.inPocket ? '★' : String(i + 1)
+        badge: x.inPocket ? '★' : String(i + 1),
+        precision: x.locInfo?.precision || 'exact',
+        source: x.locInfo?.source || 'static_poi'
       }));
       window._curExplorePins = mapPins;
       const activePin = mapPins.find(p => p.id === state.selectedPinId) || mapPins[0] || null;
