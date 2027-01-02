@@ -73,7 +73,7 @@
       transform: translate(-50%, -50%);
     }
     .safe-pb { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
-    /* v6.10 Ledger presentation styles */
+    /* v6.11 Ledger presentation styles */
     .exp-tabular { font-variant-numeric: tabular-nums; }
     .exp-hero-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
     .exp-hero-total { font-size: 1.25rem; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -170,7 +170,7 @@
       <div class="w-full max-w-[440px] bg-[#F6F3EC] rounded-t-2xl p-4 pb-6 border-t border-[#DFD8CA] shadow-2xl space-y-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.10</span></h3>
+            <h3 class="text-sm font-semibold text-[#1F1E1C]">Google 試算表雙向同步設定 <span class="text-[11px] font-mono font-normal text-[#8C8476] ml-1">v6.11</span></h3>
             <p class="text-xs text-[#6B655B]">貼上 Apps Script 網頁應用程式網址（結尾為 /exec）</p>
           </div>
           <button onclick="closeSettingsModal()" class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-[#EAE4D7] text-[#4A463F] font-medium cursor-pointer">關閉</button>
@@ -1038,47 +1038,127 @@
       ['世新', 24.9888, 121.5436, '台北文山']
     ];
 
-    const GEO_CACHE_KEY = 'tokyo_nye_geo_cache_v1';
-    let geoCache = {};
-    try { geoCache = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}') || {}; } catch (e) {}
+    // Coordinate tags from the private itinerary sheet override every heuristic.
+    const GEO_CACHE_KEY = 'tokyo_nye_geo_cache_v2';
+    const GEO_FAIL_KEY = 'tokyo_nye_geo_fail_v2';
+    function readGeoStore(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
+    let geoCache = readGeoStore(GEO_CACHE_KEY), geoFailed = readGeoStore(GEO_FAIL_KEY);
     const geoTried = new Set();
-
+    const geoQueue = new Map();
+    let geoRunning = false;
+    const coordTag = /\[座標\s*[:：]\s*(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)\s*\]/g;
+    function validCoordinates(lat, lng) {
+      return lat !== null && lng !== null && lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
+    }
+    function coordsFromRow(x) {
+      const tag = String(x.place || '').matchAll(coordTag);
+      for (const m of tag) if (validCoordinates(m[1], m[2])) return {lat:Number(m[1]),lng:Number(m[2]),area:'其他',geoSource:'試算表座標'};
+      for (const m of String(x.note || '').matchAll(coordTag)) if (validCoordinates(m[1],m[2])) return {lat:Number(m[1]),lng:Number(m[2]),area:'其他',geoSource:'試算表座標'};
+      if (validCoordinates(x.lat, x.lng)) return {lat:Number(x.lat),lng:Number(x.lng),area:'其他',geoSource:'試算表座標'};
+      const u=String(x.link||'');
+      if (isMapUrl(u)) {
+        try {
+          const url=new URL(u), q=url.searchParams.get('query')||url.searchParams.get('q')||'';
+          const m=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/) || u.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+          if(m&&validCoordinates(m[1],m[2])) return {lat:+m[1],lng:+m[2],area:'其他',geoSource:'地圖座標'};
+        } catch (_) {}
+      }
+      return null;
+    }
+    function removeCoordTag(text) { return String(text||'').replace(coordTag,'').trim(); }
+    function geoIdentity(text) {
+      return String(text||'').normalize('NFKC').toLowerCase().replace(/澀谷/g,'渋谷').replace(/北澤/g,'北沢').replace(/代代木/g,'代々木').replace(/目黑/g,'目黒').replace(/江之島/g,'江の島').replace(/稚兒之淵/g,'稚児ヶ淵').replace(/[\s・･\-_()（）]/g,'');
+    }
+    function publicQuery(text) {
+      const v=removeCoordTag(text).split(/[｜|；;、，,\n]/)[0].trim();
+      // Do not transmit people, private destinations, arbitrary routes or addresses.
+      if (!v || v.length > 90 || /(?:待定|待確認|未確認|朋友|私人|回家|住家|住址|集合|見面|跟 |與 |→|https?:|\d{2,}|@|房號|電話)/.test(v)) return null;
+      if (!/(?:神社|寺|公園|美術館|博物館|駅|駅前|站|バス停|店|街|市場|展望台|山頂|ホテル|旅館|空港|機場|水族館|城|店鋪|廣場|広場|[A-Za-z] (?:Room|Hotel|Museum|Park|Station)|Do-C Gotanda)/i.test(v)) return null;
+      return v;
+    }
+    function cachedGeo(q) { const k=geoIdentity(q);const hit=geoCache[k];return hit&&validCoordinates(hit.lat,hit.lng)?hit:null; }
     function findLoc(primary, fallback = '') {
       const urlMatch = String(fallback).match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-      if (urlMatch) return { lat: parseFloat(urlMatch[1]), lng: parseFloat(urlMatch[2]), area: '其他' };
+      if (urlMatch && validCoordinates(urlMatch[1],urlMatch[2])) return { lat:+urlMatch[1], lng:+urlMatch[2], area: '其他' };
       for (const [k, lat, lng, area] of COORDS) if (primary.includes(k)) return { lat, lng, area };
       for (const [k, lat, lng, area] of COORDS) if (fallback.includes(k)) return { lat, lng, area };
-      const qk = cleanQuery(primary);
-      if (qk && geoCache[qk]) return geoCache[qk];
-      return { lat: null, lng: null, area: '其他' };
+      return cachedGeo(publicQuery(primary)) || { lat:null,lng:null,area:'其他' };
     }
-    let _geoTimer = null;
+    function itineraryGeo(x) {
+      const title=String(x.title||''), place=removeCoordTag(x.place);
+      if (!title) return {lat:null,lng:null,area:'其他',geoWarning:null,geoQuery:null,geoNonPlace:true};
+      if (/^(睡|休息|自由時間|自由空檔)$/.test(title.trim())) return {lat:null,lng:null,area:'其他',geoWarning:'不需地圖：非地點行程',geoQuery:null,geoNonPlace:true};
+      // An itinerary may contain private or uncertain locations. Never infer or geocode them.
+      if (/(?:借住|朋友家|回家|私人住址)/.test(title+' '+place)) return {lat:null,lng:null,area:'其他',geoWarning:'非公開地點／回家路線：不定位私人地址',geoQuery:null};
+      if (!place || /(?:地點待定|地點待確認|集合地點待|^待定$|^未定$|一帶｜地點待定)/.test(place)) return {lat:null,lng:null,area:'其他',geoWarning:'地點待確認，尚無座標',geoQuery:null};
+      const explicit=coordsFromRow(x);
+      if (explicit) return {...explicit,geoWarning:null,geoQuery:null};
+      if (/TR866/.test(title)||/BR189/.test(title)) return {lat:null,lng:null,area:'其他',geoWarning:null,geoQuery:null,geoFlight:true};
+      // Existing vetted, public reference points; exact names/area labels only.
+      const publicAliases=[
+        [/Do-C Gotanda/i,'Do-C Gotanda',false],
+        [/^下北(?:澤|沢)(?:周邊|一帶)?$/,'下北澤',true],
+        [/^吉祥寺(?:周邊|一帶)?$/,'吉祥寺',true],
+        [/^芝公園(?:周邊|一帶)?$/,'芝公園',true],
+        [/^Share Surf Room$/i,'Share Surf',false],
+        [/^江(?:之|の)島岩屋$/,'江之島岩屋',false],
+        [/^(?:三鷹之森)?吉卜力美術館$/,'吉卜力美術館',false]
+      ];
+      const segments=[place.split(/[｜|]/)[0].trim(),title.split(/[｜|]/).filter(x=>!/(?:跟 |與 |晚餐|入住|出發交通|下山回程)/.test(x)).map(x=>x.trim())].flat();
+      for (const s of segments) {
+        let alias=publicAliases.find(([r])=>r.test(s));
+        if (!alias && !/(?:→|待定|附近)/.test(s)) {
+          const exact=COORDS.find(([a])=>geoIdentity(a)===geoIdentity(s));
+          if (exact && (s===place || !place.includes('｜') || ['下北澤','吉祥寺','芝公園'].includes(exact[0]))) alias=[null,exact[0],true];
+        }
+        if(alias){
+          const ref=COORDS.find(c=>c[0]===alias[1]);
+          if(ref) return {lat:ref[1],lng:ref[2],area:ref[3],geoSource:alias[2]?'區域參考點':'公開地點參考',geoWarning:null,geoQuery:null};
+        }
+      }
+      // Only a recognizable, named public POI is sent to the external geocoder.
+      // A route with multiple arrows is not a reliable geocoding query.
+      const query=place.includes('→')?null:place.split(/[｜|；;]/).map(publicQuery).find(Boolean)||null;
+      const hit=query&&cachedGeo(query);
+      if(hit) return {...hit,geoWarning:null,geoSource:'自動地理編碼',geoQuery:query};
+      const why=query?(geoFailed[geoIdentity(query)]?'缺座標：地理編碼未成功或結果不明確':'缺座標：等待自動地理編碼'):'缺座標：請在試算表地點欄加 [座標:緯度,經度]';
+      return {lat:null,lng:null,area:'其他',geoWarning:why,geoQuery:query};
+    }
+    // Photon public demo allows very occasional searches. No bulk requests, only named
+    // public POIs, globally serial and cached (including unsuccessful lookups).
     function scheduleAutoGeocode(items) {
-      if (_geoTimer) return;
-      const missing = (items || []).filter(x => !x.lat && !isTbd(x.name) && !geoTried.has(cleanQuery(x.name))).slice(0, 5);
-      if (!missing.length) return;
-      _geoTimer = setTimeout(async () => {
-        _geoTimer = null;
-        let updated = false;
-        for (const item of missing) {
-          const q = cleanQuery(item.name);
-          if (!q || geoTried.has(q)) continue;
-          geoTried.add(q);
-          try {
-            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&q=${encodeURIComponent(q)}`);
-            const arr = await res.json();
-            if (Array.isArray(arr) && arr[0] && arr[0].lat && arr[0].lon) {
-              geoCache[q] = { lat: parseFloat(arr[0].lat), lng: parseFloat(arr[0].lon), area: '日本' };
-              updated = true;
-            }
-          } catch (e) {}
-          await new Promise(r => setTimeout(r, 1100));
-        }
-        if (updated) {
-          try { localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache)); } catch (e) {}
-          if (typeof LAST_RAW_DATA !== 'undefined' && LAST_RAW_DATA) { TRIP = normalizeData(LAST_RAW_DATA); render(); }
-        }
-      }, 800);
+      if (typeof navigator!=='undefined'&&navigator.onLine===false) return;
+      for(const item of(items||[])){
+        if(validCoordinates(item.lat,item.lng)) continue;
+        const q=Object.prototype.hasOwnProperty.call(item,'geoQuery')?item.geoQuery:null;
+        if(!q)continue;
+        const k=geoIdentity(q);
+        if(!cachedGeo(q)&&!geoTried.has(k)&&(!geoFailed[k]||Date.now()-geoFailed[k]>24*3600e3)) geoQueue.set(k,q);
+      }
+      if(geoRunning||!geoQueue.size)return;
+      geoRunning=true;
+      setTimeout(async()=>{
+        try{
+          while(geoQueue.size){
+            if(typeof navigator!=='undefined'&&navigator.onLine===false)break;
+            const [k,q]=geoQueue.entries().next().value;geoQueue.delete(k);
+            if(cachedGeo(q)||geoTried.has(k))continue;
+            geoTried.add(k);
+            try {
+              const res=await fetch('https://photon.komoot.io/api/?limit=5&q='+encodeURIComponent(q),{credentials:'omit',referrerPolicy:'no-referrer',...(typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(12000)}:{})});
+              if(!res.ok)throw Error('lookup');
+              const data=await res.json();
+              const matches=(data.features||[]).filter(f=>String(f.properties?.countrycode||'').toLowerCase()==='jp'&&geoIdentity(f.properties?.name)===k&&validCoordinates(f.geometry?.coordinates?.[1],f.geometry?.coordinates?.[0]));
+              if(matches.length===1){const [lng,lat]=matches[0].geometry.coordinates;geoCache[k]={lat:Number(lat),lng:Number(lng),area:'日本'};delete geoFailed[k];}
+              else geoFailed[k]=Date.now();
+            } catch (_) { geoFailed[k]=Date.now(); }
+            try {localStorage.setItem(GEO_CACHE_KEY,JSON.stringify(geoCache));localStorage.setItem(GEO_FAIL_KEY,JSON.stringify(geoFailed));} catch (_) {}
+            if(typeof LAST_RAW_DATA!=='undefined'&&LAST_RAW_DATA){TRIP=normalizeData(LAST_RAW_DATA);render();}
+            // No more than four very occasional requests per minute.
+            if(geoQueue.size)await new Promise(r=>setTimeout(r,16000));
+          }
+        } finally {geoRunning=false;}
+      },800);
     }
     function isMapUrl(u) { return Boolean(u && /(google\.com\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)/.test(u)); }
     function isTbd(t) { return !t || /(待定|待確認|未確認|安排行程|敲定後|日期比較|交通｜|沖洗＋掃描|跟 Ai 見面)/.test(t); }
@@ -1152,13 +1232,14 @@
     function normalizeData(raw) {
       LAST_RAW_DATA = raw;
       const itinerary = (raw.itinerary || []).map(x => {
-        const loc = findLoc(`${x.title} ${x.place}`, `${x.note} ${x.link || ''}`);
+        const loc = itineraryGeo(x);
+        const place = removeCoordTag(x.place);
         const destQuery = x.place && x.place.includes('→')
           ? (cleanQuery(x.title).includes('江之島') ? cleanQuery(x.title) : cleanQuery(x.place.split('→').pop()))
           : cleanQuery(x.place);
         const mapUrl = isMapUrl(x.link) ? x.link : (!isTbd(x.place) && destQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destQuery)}` : null);
         const refUrl = (x.link && !isMapUrl(x.link)) ? x.link : null;
-        return { ...x, lat: loc.lat, lng: loc.lng, area: loc.area, mapUrl, refUrl };
+        return { ...x, ...loc, place, note:removeCoordTag(x.note), mapUrl: validCoordinates(loc.lat,loc.lng) ? `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}` : (loc.geoWarning ? null : mapUrl), refUrl };
       });
 
       const explore = [];
@@ -1858,7 +1939,7 @@
             _isOfflineState = false;
             localStorage.setItem(CACHE_KEY, JSON.stringify(raw));
             TRIP = normalizeData(raw);
-            scheduleAutoGeocode(TRIP.allInspiration);
+            scheduleAutoGeocode([...TRIP.itinerary,...TRIP.allInspiration.filter(x=>!['runs','todo'].includes(x.cat)).map(x=>({...x,geoQuery:publicQuery(x.name)}))]);
             if (!TRIP.itinerary.some(x => x.date === state.selectedDate)) {
               state.selectedDate = detectInitialDate();
               state.pocketDate = state.selectedDate;
@@ -2055,7 +2136,7 @@
         if (isRegional) fitCoords.push([a.from.lat, a.from.lng], [a.to.lat, a.to.lng]);
       });
 
-      const routePins = isRegional ? [] : (isModalMap ? primaryPins : (hasOutlier ? tokyoPins : primaryPins).filter(p => p.badge !== '✈'));
+      const routePins = isRegional ? [] : primaryPins.filter(p => p.badge !== '✈');
       if (showRoute && routePins.length > 1) {
         L.polyline(routePins.map(p => [p.lat, p.lng]), { color: isModalMap ? '#B87424' : '#C24B38', weight: 2.5, dashArray: '5 5', opacity: 0.8 }).addTo(layers);
       }
@@ -2069,17 +2150,21 @@
         });
       }
 
-      const visiblePrimary = isRegional ? primaryPins.filter(p => p.badge === '✈' || p.badge === '1') : primaryPins;
+      const visiblePrimary = primaryPins;
       if (visiblePrimary.length > 12) el.classList.add('jp-map-dense'); else el.classList.remove('jp-map-dense');
       const pinWraps = [];
+      const exactGroups=new Map();
+      for(const p of visiblePrimary){const key=`${Number(p.lat).toFixed(5)},${Number(p.lng).toFixed(5)}`;const group=exactGroups.get(key)||[];group.push(p);exactGroups.set(key,group);}
       visiblePrimary.forEach((p, idx) => {
         if (!p.lat || !p.lng) return;
         const fill = p.color || '#C24B38';
         const isSel = state.selectedPinId && p.id === state.selectedPinId;
+        const same=exactGroups.get(`${Number(p.lat).toFixed(5)},${Number(p.lng).toFixed(5)}`)||[];
+        const offset=(same.indexOf(p)-(same.length-1)/2)*26;
         const icon = L.divIcon({
           className: '',
           html: `<div class="jp-pin-wrap ${isSel ? 'jp-pin-selected' : ''}" data-pin-id="${esc(p.id)}"><div class="jp-pin-dot" style="background:${fill}">${esc(p.badge || (idx + 1))}</div><div class="jp-pin-label">${esc(shortPinName(p.title))}</div></div>`,
-          iconSize: [24, 24]
+          iconSize: [24, 24], iconAnchor: [12-offset,12]
         });
         const m = L.marker([p.lat, p.lng], { icon, zIndexOffset: isSel ? 700 : 500 }).addTo(layers);
         pinWraps.push({ m, id: p.id });
@@ -2088,9 +2173,7 @@
           updateMapFooter(p);
           el.querySelectorAll('.jp-pin-wrap').forEach(w => w.classList.toggle('jp-pin-selected', w.dataset.pinId === p.id));
         });
-        if (isModalMap || isRegional || !hasOutlier || (p.lat >= 35.50 && p.lat <= 35.75 && p.lng >= 139.55 && p.lng <= 139.85)) {
-          fitCoords.push([p.lat, p.lng]);
-        }
+        if(isModalMap||isRegional||p.badge!=='✈') fitCoords.push([p.lat,p.lng]);
       });
 
       if (state.userLoc && !isRegional) {
@@ -2380,24 +2463,26 @@
 
     // ---- TAB 1: ITINERARY (WITH INTEGRATED POCKET + BOARDING SHORTCUT) ----
     function buildDayMapData(activeItems, pocketItems) {
-      const flightArcs = [], dayPins = [];
+      const flightArcs = [], dayPins = [], missingPins = [];
+      let nextNumber=0;
       activeItems.forEach((x) => {
+        const badge = String(++nextNumber);
         if (x.title.includes('TR866') || (x.place && x.place.includes('TPE') && x.place.includes('NRT'))) {
           flightArcs.push({ label: 'TR866 TPE → NRT', from: { lat: 25.0797, lng: 121.2342 }, to: { lat: 35.7720, lng: 140.3929 } });
           dayPins.push({ id: `itin_${x.row}_tpe`, lat: 25.0797, lng: 121.2342, title: '去程起飛｜桃園機場 TPE', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taoyuan+International+Airport', color: '#2E4A62', badge: '✈' });
-          dayPins.push({ id: `itin_${x.row}`, lat: 35.7720, lng: 140.3929, title: '去程抵達｜成田機場 NRT', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Narita+International+Airport', color: '#C24B38', badge: '1' });
+          dayPins.push({ id: `itin_${x.row}`, lat: 35.7720, lng: 140.3929, title: '去程抵達｜成田機場 NRT', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Narita+International+Airport', color: '#C24B38', badge });
         } else if (x.title.includes('BR189') || (x.place && x.place.includes('HND') && x.place.includes('TSA'))) {
           flightArcs.push({ label: 'BR189 HND → TSA', from: { lat: 35.5494, lng: 139.7798 }, to: { lat: 25.0697, lng: 121.5525 } });
-          dayPins.push({ id: `itin_${x.row}`, lat: 35.5494, lng: 139.7798, title: '回程起飛｜羽田機場 HND T3', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Haneda+Airport+Terminal+3', color: '#C24B38', badge: '1' });
+          dayPins.push({ id: `itin_${x.row}`, lat: 35.5494, lng: 139.7798, title: '回程起飛｜羽田機場 HND T3', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Haneda+Airport+Terminal+3', color: '#C24B38', badge });
           dayPins.push({ id: `itin_${x.row}_tsa`, lat: 25.0697, lng: 121.5525, title: '回程抵達｜台北松山 TSA', meta: `${x.time}｜${x.title}`, detail: x.note || x.place, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Taipei+Songshan+Airport', color: '#2E4A62', badge: '✈' });
-        } else if (x.lat && x.lng) {
-          dayPins.push({ id: `itin_${x.row}`, lat: x.lat, lng: x.lng, title: x.title, meta: [x.time, x.place].filter(Boolean).join('｜'), detail: x.note || '', mapUrl: x.mapUrl, refUrl: x.refUrl || null, color: '#C24B38', badge: String(dayPins.filter(p => p.badge !== '✈').length + 1) });
-        }
+        } else if (validCoordinates(x.lat,x.lng)) {
+          dayPins.push({ id: `itin_${x.row}`, lat: x.lat, lng: x.lng, title: x.title, meta: [x.time, x.place].filter(Boolean).join('｜'), detail: x.note || '', mapUrl: x.mapUrl, refUrl: x.refUrl || null, color: '#C24B38', badge });
+        } else { missingPins.push({ id: `itin_${x.row}`, title:x.title, badge, warning:x.geoWarning || '缺座標：請確認地點及座標' }); }
       });
       (pocketItems || []).forEach(p => {
         if (p.lat && p.lng) dayPins.push({ id: `pk_${p.uid}`, lat: p.lat, lng: p.lng, title: p.name, meta: `今日想去口袋・${p.area}`, detail: p.note || '', mapUrl: p.mapUrl || p.link, refUrl: p.refUrl || null, color: '#B87424', badge: '★' });
       });
-      return { dayPins, flightArcs };
+      return { dayPins, flightArcs, missingPins };
     }
 
     function renderItinerary() {
@@ -2407,7 +2492,7 @@
       const isOutboundDay = state.selectedDate.startsWith('12/30') || state.selectedDate.startsWith('12/31');
       const isReturnDay = state.selectedDate.startsWith('1/9');
       const pocketItems = getPocketIds(state.selectedDate).map(id => TRIP.allInspiration.find(x => x.uid === id)).filter(Boolean);
-      const { dayPins, flightArcs } = buildDayMapData(activeItems, pocketItems);
+      const { dayPins, flightArcs, missingPins } = buildDayMapData(activeItems, pocketItems);
 
       const nowJst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }));
       const tripStart = new Date('2026-12-31T00:00:00+09:00');
@@ -2484,6 +2569,8 @@
             </div>
             <div id="itin-map" class="w-full h-[250px]"></div>
             <div id="map-selected-bar" class="bg-white border-t border-[#E5DFD3] px-3.5 py-3">${renderMapFooterInner(defaultPin)}</div>
+            ${missingPins.length ? `<div class="bg-[#FFF9EE] p-3 text-xs border-t border-[#E8D5B5]" role="status"><p class="font-bold text-[#9C5F17]">地圖未定位（${missingPins.length} 項）</p>${missingPins.map(p=>`<p class="mt-1 break-words">${esc(p.badge)}. ${esc(p.title)}｜${esc(p.warning)}</p>`).join('')}</div>` : ''}
+            <div class="p-2 flex flex-wrap gap-1 bg-white">${dayPins.filter(p=>p.badge!=='✈'&&p.badge!=='★').map(p=>`<button class="text-xs rounded-lg border px-2 py-1" onclick='focusPinOnMap(${p.lat},${p.lng},${JSON.stringify(p).replace(/'/g,"&#39;")},"itin-map")'>${esc(p.badge)} ${esc(shortPinName(p.title))}</button>`).join('')}</div>
           </div>
         </div>
       `;
@@ -2525,6 +2612,7 @@
           ${dayItems.map(x => {
             if (!x.title) return `<div class="px-3.5 py-2.5 rounded-xl border border-dashed border-[#D8D0C0] bg-[#FAF8F3] flex items-center justify-between text-xs text-[#8C8476]"><span>${esc(x.time||'空檔')}｜${isReturnDay?'返抵台北・自由安排':'自由空檔（可從靈感庫挑點放進口袋）'}</span>${isReturnDay?'':`<button onclick="state.pocketDate='${esc(state.selectedDate)}';switchTab('explore')" class="text-[#B87424] font-semibold cursor-pointer shrink-0 ml-2">挑點 →</button>`}</div>`;
             const pinObj = dayPins.find(p => p.id === `itin_${x.row}`);
+            const missingObj = missingPins.find(p => p.id === `itin_${x.row}`);
             const isHotelCard = (x.title.includes('入住') || x.title.includes('Do-C') || (x.status && x.status.includes('住宿'))) && !x.title.includes('借住');
             const agodaLink = isHotelCard ? ((x.refUrl && /agoda\.(com|onelink\.me)/i.test(x.refUrl)) ? x.refUrl : 'https://agoda.onelink.me/1640755593/?af_dp=agoda%3A%2F%2Fmmb&deep_link_value=agoda%3A%2F%2Fmmb&pid=Redirect&c=EmailQRCode&af_web_dp=https%3A%2F%2Fwww.agoda.com%2Fzh-tw%2Faccount%2Fbookings.html') : null;
             const otherRefUrl = (x.refUrl && x.refUrl !== agodaLink) ? x.refUrl : null;
@@ -2534,11 +2622,12 @@
             return `
               <div onclick='${pinObj ? `focusPinOnMap(${pinObj.lat},${pinObj.lng},${JSON.stringify(pinObj).replace(/'/g,"&#39;")},"itin-map")` : ''}' class="card-surface rounded-2xl p-3.5 transition ${pinObj?'cursor-pointer active:scale-[0.99]':''}">
                 <div class="flex items-start justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">${pinObj?`<span class="w-5 h-5 rounded-full bg-[#C24B38] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">${pinObj.badge}</span>`:''}<span class="text-xs font-medium text-[#6B655B] truncate">${esc(x.time)}</span></div>
+                  <div class="flex items-center gap-2 min-w-0">${(pinObj || missingObj)?`<span class="w-5 h-5 rounded-full ${pinObj?'bg-[#C24B38] text-white':'bg-[#FFF9EE] text-[#9C5F17] border border-[#E8D5B5]'} text-[11px] font-bold inline-flex items-center justify-center shrink-0">${esc((pinObj||missingObj).badge)}</span>`:''}<span class="text-xs font-medium text-[#6B655B] truncate">${esc(x.time)}</span></div>
                   ${statusBadge(x.status)}
                 </div>
                 <h3 class="text-sm font-semibold text-[#1F1E1C] mt-1.5 leading-snug">${esc(x.title)}</h3>
-                ${x.place ? `<p class="text-xs text-[#2E4A62] mt-1">📍 ${esc(x.place)}</p>` : ''}
+                ${x.place ? `<p class="text-xs text-[#2E4A62] mt-1">📍 ${esc(x.place)}${x.geoSource==='區域參考點'?'（區域參考點）':''}</p>` : ''}
+                ${missingObj?`<p class="text-xs text-[#9C5F17] mt-1 break-words">⚠ ${esc(missingObj.warning)}</p>`:''}
                 ${x.note ? `<p class="text-xs text-[#6B655B] mt-1.5 leading-relaxed break-words">${esc(x.note)}</p>` : ''}
                 ${(x.mapUrl || otherRefUrl || agodaLink || hotelPdfBtn || hotelCheckinBtn) ? `<div class="mt-2.5 pt-2 border-t border-[#F0EBE0] flex items-center justify-end gap-2.5 flex-wrap">${agodaLink?`<a href="${esc(agodaLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-semibold text-[#C24B38] no-underline hover:underline">Agoda 訂單 ↗</a>`:''}${hotelPdfBtn?`<a href="${esc(hotelPdfBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">${isSecondStay?'後段確認 PDF':'前段確認 PDF'} ↗</a>`:''}${hotelCheckinBtn?`<a href="${esc(hotelCheckinBtn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">入住說明 ↗</a>`:''}${otherRefUrl?`<a href="${esc(otherRefUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#6B655B] no-underline hover:underline">${/mail\.google\.com/i.test(otherRefUrl)?'確認信':'相關檔案/官網'} ↗</a>`:''}${x.mapUrl?`<a href="${esc(x.mapUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-xs font-medium text-[#2E4A62] no-underline hover:underline">開啟 Google Maps 導航 ↗</a>`:''}</div>` : ''}
               </div>
@@ -3858,6 +3947,7 @@
 
     render();
     updateSyncBadge();
+    scheduleAutoGeocode(TRIP.itinerary);
     syncFromSheet(false);
     loadLocalVaultDocs();
     loadReceiptsMap();
